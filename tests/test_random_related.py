@@ -1,0 +1,51 @@
+import os
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import run_one
+from tools.const import DATA_DIR
+from tools.utils import load_examples
+
+from analyze import main as analyze
+
+if __name__ == '__main__':
+    language = 'python'
+    count = 100
+
+    src_dir = f'{DATA_DIR}/res/{language}/related'
+
+    examples = load_examples(src_dir)
+    by_id = {q['id']: q for q in examples}
+    examples = [q for q in examples if q.get('related')]
+
+    rng = random.Random(0)
+
+    for q in rng.sample(examples, len(examples)):
+        related = [
+            r for r in q['related']
+            if r.get('id') in by_id and not r.get('error')
+               and r['similarity'] >= 6 and r['confidence'] >= 6
+        ]
+        if not related:
+            continue
+
+        r = by_id[rng.choice(related)['id']]
+        project = r['project']
+
+        analyze.run_one(q)
+        for state in ['before', 'after']:
+            print(state)
+            commit = r[state]['commit']
+            src = f'{DATA_DIR}/git/src/{project}/{commit}'
+            dst = f'{DATA_DIR}/git/dst/{project}/{commit}'
+            if not os.path.isdir(src) or not os.path.isdir(dst):
+                continue
+
+            candidates = run_one.find_candidates(q, project, commit)
+
+        count -= 1
+        if count <= 0:
+            break

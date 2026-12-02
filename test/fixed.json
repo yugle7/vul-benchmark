@@ -1,0 +1,6 @@
+{
+  "fixed": true,
+  "relevance": 9,
+  "confidence": "high",
+  "reasoning": "The function `isRestrictedClass` in `JinjavaBeanELResolver` directly addresses the vulnerability by expanding restrictions to include `com.fasterxml.jackson.databind` classes, which prevents ObjectMapper-based deserialization bypasses. This change aligns with the CVE's description of the root cause and the fix implemented in the patched versions."
+}

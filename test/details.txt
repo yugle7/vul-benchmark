@@ -1,0 +1,1 @@
+A critical vulnerability (CVE-2026-25526) in Jinjava allows sandbox bypass and remote code execution by abusing getter method access in ForTag and instantiating arbitrary classes via ObjectMapper. An attacker can read server files (e.g., /etc/passwd) and potentially execute arbitrary code. Users should upgrade to version 2.8.3 or 2.7.6 or later to fix the issue.
