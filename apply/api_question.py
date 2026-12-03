@@ -16,15 +16,17 @@ NUM_REQUESTS = 20
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
 
-LLM_PROXY_URL = os.getenv('TGPT_API_URL')
+API_URL = os.getenv('TGPT_API_URL')
 API_KEY = os.getenv('TGPT_API_TOKEN')
+
 
 async def send_request(session, prompt, i, semaphore, max_retries=5):
     payload = {
         "model": MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": MAX_TOKENS,
-        "temperature": 0.1
+        "temperature": 0.1,
+        "response_format": {"type": "json_object"},
     }
     headers = {
         "Authorization": f"Bearer {API_KEY}",
@@ -35,7 +37,12 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
     async with semaphore:
         for attempt in range(max_retries):
             try:
-                async with session.post(LLM_PROXY_URL, json=payload, headers=headers, ssl=False) as response:
+                async with session.post(
+                        "/chat/completions",
+                        json=payload,
+                        headers=headers,
+                        ssl=False
+                ) as response:
                     if response.status == 200:
                         data = await response.json()
                         usage = data.get('usage') or {}
@@ -78,7 +85,7 @@ async def get(prompts):
     semaphore = asyncio.Semaphore(NUM_REQUESTS)
     timeout = aiohttp.ClientTimeout(total=TIMEOUT)
 
-    async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
+    async with aiohttp.ClientSession(base_url=API_URL, connector=connector, timeout=timeout) as session:
         tasks = [send_request(session, prompt, k, semaphore) for k, prompt in enumerate(prompts)]
         results = await asyncio.gather(*tasks)
         return results
