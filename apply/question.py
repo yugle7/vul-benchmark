@@ -104,10 +104,10 @@ def run_all(language: str) -> None:
 
 
 def run_one(example, snippets):
-    dst, usage = get_candidates(example, snippets)
+    candidates, usage = get_candidates(example, snippets)
     print(usage)
-    print('question candidates:', len(dst))
-    return dst
+    print('question candidates:', len(candidates))
+    return candidates
 
 
 if __name__ == '__main__':

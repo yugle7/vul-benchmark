@@ -9,11 +9,11 @@ from tools.utils import save_example, load_examples, load_snippets, get_related,
 
 LLM_PROXY_URL = "https://llm-proxy.t-tech.team/v1/chat/completions"
 
-MODEL = "tgpt/qwen36-35b-a3b-fp8"
-# MODEL = "tgpt/text.agent.light"
-
+MODEL = "tgpt/text.reasoning.sota"
 
 NUM_REQUESTS = 20
+MIN_CONFIDENCE = 5
+MIN_SCORE = 0.5
 
 
 async def send_request(session, prompt, i, semaphore, max_retries=5):
@@ -35,7 +35,8 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
                 async with session.post(LLM_PROXY_URL, json=payload, headers=headers, ssl=False) as response:
                     if response.status == 200:
                         data = await response.json()
-                        return i, data['choices'][0]['message']['content']
+                        usage = data.get('usage') or {}
+                        return i, data['choices'][0]['message']['content'], usage
 
                     elif response.status == 429:
                         # Пытаемся получить время ожидания из заголовка
@@ -45,11 +46,11 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
                                 wait_time = float(retry_after)
                             except ValueError:
                                 # Если дата, парсим иначе (упрощенно ставим дефолт)
-                                wait_time = 5.0
+                                wait_time = 5
                         else:
                             wait_time = 1 << attempt
 
-                        wait_time = min(wait_time, 30.0) + random.uniform(0, 1)
+                        wait_time = min(wait_time, 30) + random.uniform(0, 1)
 
                         print(f"Запрос {i}: лимит исчерпан. Ждем {wait_time:.2f} сек...")
                         await asyncio.sleep(wait_time)
@@ -57,14 +58,14 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
 
                     else:
                         print(f"Ошибка запроса {i}: статус {response.status}")
-                        return i, ''
+                        return i, '', {}
 
             except Exception as e:
                 print(f"Исключение при запросе {i}: {e}")
                 # Задержка перед повтором при сетевых ошибках
-                await asyncio.sleep(1 << attempt + 2 * random.uniform(0, 1))
+                await asyncio.sleep((1 << attempt) + 2 * random.uniform(0, 1))
 
-        return i, ''  # Возвращаем пустоту, если все попытки исчерпаны
+        return i, '', {}  # Возвращаем пустоту, если все попытки исчерпаны
 
 
 async def get(prompts):
@@ -85,15 +86,24 @@ def get_candidates(q, snippets):
     snippets = list(snippets.values())
 
     prompts = [get_prompt(q, s) for s in snippets]
-    results = [{'key': k, 'snippet': s} for k, s in zip(keys, snippets)]
+    dst = [{'key': k, 'snippet': s} for k, s in zip(keys, snippets)]
 
     # Запускаем асинхронный цикл и обрабатываем результаты
     gathered_results = asyncio.run(get(prompts))
+    usage = {'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}
 
-    for i, result in gathered_results:
-        results[i].update(parse(result))
+    for i, result, item_usage in gathered_results:
+        for name in usage:
+            usage[name] += item_usage.get(name) or 0
 
-    return results
+        parsed = parse(result)
+        if parsed['confidence'] > MIN_CONFIDENCE and parsed['score'] > MIN_SCORE:
+            dst[i].update(parsed)
+
+    if not usage['total_tokens']:
+        usage['total_tokens'] = usage['prompt_tokens'] + usage['completion_tokens']
+
+    return [c for c in dst if 'score' in c], usage
 
 
 @print_module
@@ -122,12 +132,10 @@ def run_all(language: str) -> None:
                     if not is_selected(dst):
                         continue
 
-                    candidates = get_candidates(dst, snippets)
+                    candidates, usage = get_candidates(dst, snippets)
                     candidates.sort(key=lambda d: -d['confidence'])
 
-                    E = [c for c in candidates if c['error']][:MAX_CANDIDATES_COUNT]
-                    V = [c for c in candidates if c['score'] == 1][:MAX_CANDIDATES_COUNT]
-                    U = [c for c in candidates if c['score'] == 0.5][:MAX_CANDIDATES_COUNT]
+                    candidates = [c for c in candidates if c['score'] > 0.5]
 
                     q['results'].append({
                         'id': r['id'],
@@ -135,7 +143,7 @@ def run_all(language: str) -> None:
                         'method': 'api_question',
                         'model': MODEL,
                         'prompt': PROMPT,
-                        'candidates': V + E + U
+                        'candidates': candidates[:MAX_CANDIDATES_COUNT]
                     })
             except Exception as e:
                 print(e)
@@ -145,23 +153,16 @@ def run_all(language: str) -> None:
 
 
 def run_one(example, snippets):
-    results = []
     try:
-        candidates = get_candidates(example, snippets)
-        candidates = [c for c in candidates if c['score'] > 0.5]
-        candidates.sort(key=lambda d: -d['confidence'])
+        candidates, usage = get_candidates(example, snippets)
+        print(usage)
+        print('api question candidates:', len(candidates))
+        return candidates
 
-        results.append({
-            'method': 'api_question',
-            'model': MODEL,
-            'prompt': PROMPT,
-            'candidates': candidates
-        })
     except Exception as e:
         print(e)
+        return []
 
-
-    return results
 
 if __name__ == '__main__':
     import argparse

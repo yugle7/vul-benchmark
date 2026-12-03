@@ -1,4 +1,4 @@
-from apply import str_pattern, ast_pattern, snippet, classify, question, rules
+from apply import str_pattern, ast_pattern, snippet, classify, question, rules, api_question
 from apply.rules import get_keys
 from tools.utils import load_snippets
 
@@ -30,7 +30,7 @@ def run_one(example, project, commit):
 
     print('candidates:', len(dst))
     snippets = {key: snippets[key] for key in dst if key in snippets}
-    return question.run_one(example, snippets)
+    return api_question.run_one(example, snippets)
 
 
 if __name__ == '__main__':

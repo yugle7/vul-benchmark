@@ -13,7 +13,7 @@ from analyze import main as analyze
 
 if __name__ == '__main__':
     language = 'python'
-    count = 100
+    count = 10
 
     src_dir = f'{DATA_DIR}/res/{language}/related'
 
@@ -23,11 +23,10 @@ if __name__ == '__main__':
 
     rng = random.Random(0)
 
-    for q in rng.sample(examples, len(examples)):
+    for q in rng.sample(examples, min(count, len(examples))):
         related = [
             r for r in q['related']
             if r.get('id') in by_id and not r.get('error')
-               and r['similarity'] >= 6 and r['confidence'] >= 6
         ]
         if not related:
             continue
@@ -45,7 +44,3 @@ if __name__ == '__main__':
                 continue
 
             candidates = run_one.find_candidates(q, project, commit)
-
-        count -= 1
-        if count <= 0:
-            break

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import torch
-from transformers import AutoModel, AutoTokenizer
+import os
 
 import numpy as np
 
@@ -25,9 +24,9 @@ def get_device():
     return "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 
 
-class HFEmbedder:
+class Embedder:
     model_name: str = "jinaai/jina-code-embeddings-0.5B"
-    device =  get_device()
+    device = None
 
     batch_size: int = 32
     similarity = 0.6
@@ -36,6 +35,12 @@ class HFEmbedder:
     keys = []
 
     def __init__(self):
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        if self.device is None:
+            self.device = get_device()
+
         dtype = torch.float16 if self.device == "mps" else torch.float32
         self.model = AutoModel.from_pretrained(self.model_name, trust_remote_code=True, dtype=dtype).to(self.device)
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, trust_remote_code=True)
@@ -160,14 +165,18 @@ class BaseEmbedder:
                     'key': key,
                 }
 
+
 class SnippetEmbedder(BaseEmbedder):
     MODEL_PATH = '/embed'
     model_name = MODEL_PATH
     max_length = 1024
 
     def __init__(self):
+        import torch
+        from transformers import AutoModel, AutoTokenizer
 
-
+        if not os.path.exists(self.MODEL_PATH):
+            raise FileNotFoundError(self.MODEL_PATH)
 
         self.device = get_device()
         self.tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH, trust_remote_code=True)
@@ -208,7 +217,7 @@ class SnippetEmbedder(BaseEmbedder):
         return self.get_embeddings(snippets)
 
 
-embedder = SnippetEmbedder()
+embedder = SnippetEmbedder() if os.path.exists(SnippetEmbedder.MODEL_PATH) else BaseEmbedder()
 
 
 @print_module
@@ -259,7 +268,6 @@ def run_one(example, snippets):
     candidates = list(embedder.run(vulnerable_snippets))
     print('snippet candidates:', len(candidates))
     return [c['key'] for c in candidates]
-
 
 if __name__ == '__main__':
     import argparse
