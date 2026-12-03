@@ -16,8 +16,8 @@ NUM_REQUESTS = 20
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
 
-API_URL = os.getenv('TGPT_API_URL')
-API_KEY = os.getenv('TGPT_API_TOKEN')
+API_URL = os.getenv('TGPT_API_URL') or ''
+API_KEY = os.getenv('TGPT_API_KEY') or ''
 
 
 async def send_request(session, prompt, i, semaphore, max_retries=5):
@@ -26,7 +26,6 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": MAX_TOKENS,
         "temperature": 0.1,
-        "response_format": {"type": "json_object"},
     }
     headers = {
         "Authorization": f"Bearer {API_KEY}",
@@ -38,7 +37,7 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
         for attempt in range(max_retries):
             try:
                 async with session.post(
-                        "/chat/completions",
+                        API_URL + "/chat/completions",
                         json=payload,
                         headers=headers,
                         ssl=False
@@ -147,7 +146,7 @@ def run_all(language: str) -> None:
 
                     candidates = [c for c in candidates if c['score'] > 0.5]
 
-                    q.setdefault('results', []).append({
+                    q['results'].append({
                         'id': r['id'],
                         'state': state,
                         'method': 'api_question',

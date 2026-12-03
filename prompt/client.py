@@ -218,14 +218,14 @@ class JsonApiTgpt:
     timeout: int = 600
 
     def __init__(self, model="tgpt/text.reasoning.sota"):
-        self.api_key = os.getenv('TGPT_API_TOKEN')
-        self.llm_proxy_url = os.getenv('TGPT_API_URL')
+        self.api_key = os.getenv('TGPT_API_KEY')
+        self.api_url = os.getenv('TGPT_API_URL')
         self.model = model
 
     @safe(1)
     def get(self, prompt: str):
         client = httpx.Client(
-            base_url=self.llm_proxy_url,
+            base_url=self.api_url,
             timeout=self.timeout,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
