@@ -1,30 +1,33 @@
 import asyncio
 import aiohttp
+import os
 import random
 from tqdm import tqdm
 
 from prompt.question import get_prompt, parse, PROMPT
-from tools.const import print_module, is_selected, MAX_CANDIDATES_COUNT, LLM_PROXY_API_KEY, DATA_DIR
+from tools.const import print_module, is_selected, MAX_CANDIDATES_COUNT, DATA_DIR
 from tools.utils import save_example, load_examples, load_snippets, get_related, mkdir
 
-LLM_PROXY_URL = "https://llm-proxy.t-tech.team/v1/chat/completions"
-
 MODEL = "tgpt/text.reasoning.sota"
+MAX_TOKENS = 4096
+TIMEOUT = 600
 
 NUM_REQUESTS = 20
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
 
+LLM_PROXY_URL = os.getenv('TGPT_API_URL')
+API_KEY = os.getenv('TGPT_API_TOKEN')
 
 async def send_request(session, prompt, i, semaphore, max_retries=5):
     payload = {
         "model": MODEL,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 128,
+        "max_tokens": MAX_TOKENS,
         "temperature": 0.1
     }
     headers = {
-        "Authorization": f"Bearer {LLM_PROXY_API_KEY}",
+        "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json"
     }
 
@@ -73,7 +76,7 @@ async def get(prompts):
     # Это предотвращает блокировку на уровне сокетов до того, как сработает логика семафора
     connector = aiohttp.TCPConnector(limit=NUM_REQUESTS, ssl=False)
     semaphore = asyncio.Semaphore(NUM_REQUESTS)
-    timeout = aiohttp.ClientTimeout(total=120)
+    timeout = aiohttp.ClientTimeout(total=TIMEOUT)
 
     async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
         tasks = [send_request(session, prompt, k, semaphore) for k, prompt in enumerate(prompts)]
@@ -132,12 +135,12 @@ def run_all(language: str) -> None:
                     if not is_selected(dst):
                         continue
 
-                    candidates, usage = get_candidates(dst, snippets)
+                    candidates, _ = get_candidates(dst, snippets)
                     candidates.sort(key=lambda d: -d['confidence'])
 
                     candidates = [c for c in candidates if c['score'] > 0.5]
 
-                    q['results'].append({
+                    q.setdefault('results', []).append({
                         'id': r['id'],
                         'state': state,
                         'method': 'api_question',
