@@ -16,8 +16,8 @@ NUM_REQUESTS = 20
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
 
-API_URL = os.getenv('TGPT_API_URL') or ''
-API_KEY = os.getenv('TGPT_API_KEY') or ''
+API_URL = os.getenv('TGPT_API_URL', '')
+API_KEY = os.getenv('TGPT_API_KEY', '')
 
 
 async def send_request(session, prompt, i, semaphore, max_retries=5):
