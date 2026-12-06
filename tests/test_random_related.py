@@ -33,14 +33,22 @@ if __name__ == '__main__':
 
         r = by_id[rng.choice(related)['id']]
         project = r['project']
+        cwe = ', '.join(q.get('cwe_ids') or [])
 
         analyze.run_one(q)
         for state in ['before', 'after']:
-            print(state)
             commit = r[state]['commit']
             src = f'{DATA_DIR}/git/src/{project}/{commit}'
             dst = f'{DATA_DIR}/git/dst/{project}/{commit}'
+
             if not os.path.isdir(src) or not os.path.isdir(dst):
                 continue
 
+            print('state:', state)
+            print(f'{q["id"]} -> {r["id"]}')
+            print('project:', project)
+            print('commit:', commit)
+            print('cwe:', cwe)
+
             candidates = run_one.find_candidates(q, project, commit)
+            print('candidates:', len(candidates))

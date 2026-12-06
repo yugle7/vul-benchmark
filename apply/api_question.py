@@ -5,7 +5,7 @@ import random
 from tqdm import tqdm
 
 from prompt.question import get_prompt, parse, PROMPT
-from tools.const import print_module, is_selected, MAX_CANDIDATES_COUNT, DATA_DIR
+from tools.const import print_module, is_selected, MAX_CANDIDATES_COUNT, DATA_DIR, print_time
 from tools.utils import save_example, load_examples, load_snippets, get_related, mkdir
 
 MODEL = "tgpt/text.reasoning.sota"
@@ -160,7 +160,7 @@ def run_all(language: str) -> None:
 
         save_example(dst_dir, q)
 
-
+@print_time
 def run_one(example, snippets):
     try:
         candidates, usage = get_candidates(example, snippets)
