@@ -1,64 +1,29 @@
-from prompt.client import JsonApi
+from prompt.client import JsonApi, LLMError
 from prompt.utils import get_text, get_score, DESCRIPTION, to_md
 
 
-PROMPT = 'v1'
+PROMPT = 'v2'
 
 def SYSTEM(language):
     return f"""
 You are an expert in software security and static analysis.
-Your task is to generate generalized regex patterns for detecting {language} source-code
-vulnerabilities described by a CWE/CVE and vulnerability description.
-
-Patterns will be applied to source code from projects different from the
-example. Focus on the underlying vulnerable construct, not on project-specific
-implementation details.
+Generate generalized regex patterns that detect the {language} vulnerability described by a CWE/CVE and its description, in the source code of projects other than the example.
 """
 
 
 INSTRUCTIONS = """
 ## Task
 
-Analyze the vulnerability and the BEFORE/AFTER code, then
-generate 2-4 useful regex patterns when they provide distinct coverage.
+Identify the security root cause, then the concrete source-code construct that makes the code vulnerable; use BEFORE and AFTER to confirm that construct and to tell it from the fix.
+Generate 2-4 patterns when they give distinct coverage (different syntactic manifestations or levels of generality); no redundant ones.
 
-First identify the security root cause described by the CWE and vulnerability
-description. Then determine the concrete source-code construct that makes the
-code vulnerable. Use BEFORE and AFTER to confirm the vulnerable construct and
-distinguish it from the fix.
+Each pattern must:
 
-Patterns must generalize across projects. They should remain useful when class,
-method, variable, package, literal, and formatting details change.
-
-Use:
-
-- `\\w+` or `[A-Za-z_]\\w*` for arbitrary identifiers
-- `\\s*` for insignificant whitespace
-- `.*?` for arbitrary code where appropriate
-- standard-library or well-known framework APIs when they are relevant to the
-  vulnerability
-
-Do not use:
-
-- project-specific class or method names
-- project-specific constants or strings
-- package names
-- identifiers whose only purpose is to match the given example
-
-Prefer the smallest stable construct that identifies the weakness. Do not
-encode surrounding code unless it is necessary to distinguish the vulnerable
-construct from benign or fixed code.
-
-A pattern should describe the vulnerable behavior itself, not reproduce the
-BEFORE code.
-
-When possible, cover distinct syntactic manifestations or useful levels of generality. Avoid redundant patterns.
-
-A pattern should not match the fixed construct when the BEFORE/AFTER pair
-provides a syntactic distinction between vulnerable and fixed code.
-
-Each pattern must be valid Python regex. Use DOTALL or MULTILINE only when
-actually required by the pattern.
+- describe the vulnerable construct itself, not reproduce the BEFORE code;
+- be the smallest stable construct that identifies the weakness, with surrounding code only where it separates vulnerable from benign or fixed code;
+- survive changes of class, method, variable, package, literal and formatting: use `\\w+` or `[A-Za-z_]\\w*` for identifiers, `\\s*` for whitespace, `.*?` for arbitrary code, and standard-library or well-known framework APIs when relevant to the vulnerability; never project-specific names, constants, strings or packages;
+- not match the fixed construct, when BEFORE and AFTER differ syntactically;
+- be a valid Python regex; use DOTALL or MULTILINE only when required.
 """
 
 SCHEMA = """
@@ -69,24 +34,18 @@ Output ONLY this JSON, with no prose, markdown, or code fences.
 {
   "patterns": [
     {
-      "vulnerable_pattern": "python-compatible regex",
+      "vulnerable_pattern": "python regex as a JSON string (\\\\w+ for \\w+)",
       "flags": [],
       "description": "what vulnerable construct this detects",
       "confidence": integer 0-10,
-      "reasoning": "1-3 sentences explaining why this pattern represents the vulnerability and generalizes across projects"
+      "reasoning": "1-3 sentences: why it represents the vulnerability and generalizes across projects"
     }
   ]
 }
 
-flags - must contain "DOTALL" and/or "MULTILINE", but only when actually required by the pattern.
+flags: "DOTALL" and/or "MULTILINE", only when the pattern requires them.
 
-confidence - confidence in the overall assessment:
-10 = highly reliable CWE-level generalization
-8-9 = strong generalization with minimal assumptions
-6-7 = plausible generalization but depends on some syntactic assumptions
-4-5 = substantial ambiguity or limited generalization
-2-3 = weak or mostly example-specific
-0-1 = not useful for cross-project detection.
+confidence - cross-project reliability: 10 = highly reliable CWE-level generalization; 8-9 = strong, minimal assumptions; 6-7 = plausible, depends on syntactic assumptions; 4-5 = substantial ambiguity or limited generalization; 2-3 = weak or mostly example-specific; 0-1 = not useful.
 """
 
 
@@ -104,9 +63,9 @@ def get_prompt(q: dict, before: dict, after: dict) -> str:
     return f"""
 {SYSTEM(q['language'])}
 
-{DESCRIPTION(q)}
-
 {INSTRUCTIONS}
+
+{DESCRIPTION(q)}
 
 {CODE(q['language'], before, 'Vulnerable method code')}
 
@@ -131,7 +90,10 @@ class Client:
 
     def get(self, q, before, after):
         prompt = get_prompt(q, before, after)
-        res = self.client.get(prompt)
+        try:
+            res = self.client.get(prompt)
+        except LLMError:
+            return []
         if not res:
             return {}
 

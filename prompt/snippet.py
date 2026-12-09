@@ -1,8 +1,8 @@
-from prompt.client import JsonApi
+from prompt.client import JsonApi, LLMError
 from prompt.utils import get_text, DESCRIPTION, to_md, get_score
 
 
-PROMPT = 'v1'
+PROMPT = 'v2'
 
 def SYSTEM(language):
     return f"""
@@ -20,104 +20,19 @@ def INSTRUCTIONS(language):
     return f"""
 ## Task
 
-Generate 2-5 new pairs of vulnerable and fixed code snippets when enough
-distinct realistic variants exist. Prefer fewer high-quality examples over
-redundant or artificial variations.
+Generate 2-5 new pairs of vulnerable and fixed {language} snippets when enough distinct realistic variants exist; prefer fewer high-quality pairs to redundant or artificial ones.
 
-### Core objective
-
-Identify the underlying security property violated by the vulnerability
-description. Generate different realistic implementations of that same
-weakness, rather than variations of the reference code.
-
-The vulnerable snippets should share the same core security semantics, while
-varying their surrounding application context.
-
-The fixed snippet in each pair must eliminate the same vulnerability with the
-smallest realistic change.
-
-### Generalization
-
-Use different realistic contexts where appropriate:
-
-- different ways vulnerable input, state, or resources are introduced
-- different application operations involved in the weakness
-- different control-flow structures
-- different variable and method names
-- different surrounding application logic
-
-Do not force variations that change the underlying vulnerability class.
-
-Keep the core security property consistent across all examples.
-
-### Code requirements
+Identify the security property the description says is violated, and show how the same weakness would realistically look in other projects: vary how the vulnerable input, state or resource is introduced, the application operation involved, the control flow, names and surrounding logic, without changing the vulnerability class. Use the reference example only to understand the vulnerability, style and level of realism; do not copy its code, identifiers or control flow.
 
 Each snippet must:
 
-- be 5-20 lines long
-- contain enough surrounding logic to make the vulnerability realistic, without adding unrelated boilerplate
-- be syntactically valid {language}
-- use realistic names, common APIs, and idiomatic {language} constructs
-- clearly contain the vulnerable construct
+- be 5-20 lines of syntactically valid, idiomatic {language} with realistic names, common APIs and enough surrounding logic to be realistic, without unrelated boilerplate;
+- vulnerable: clearly contain the vulnerable construct;
+- fixed: remove the same vulnerability with the smallest realistic production-style change (input validation, output encoding, parameterized APIs, authorization checks, safe API alternatives, type or state validation, resource limits, secure configuration), preserving behavior and adding no unrelated refactoring or defensive code.
 
-Avoid:
+Avoid toy examples (a single dangerous call fed by user input), names like foo, bar, x, test, comments naming the vulnerability, TODO/FIXME/nosec markers, and complexity that obscures the weakness.
 
-- toy examples such as a single dangerous call with user input
-- artificial variable names such as foo, bar, x, test
-- comments explicitly identifying the vulnerability
-- TODO, FIXME, nosec, or similar security markers
-- unnecessary boilerplate
-- unrelated functionality
-- overly complex examples that obscure the vulnerability
-- copying the reference example's structure or identifiers
-
-### Vulnerable and fixed versions
-
-The vulnerable version must contain the actual security weakness.
-
-The fixed version should preserve the original behavior and change only what is
-necessary to remove or mitigate the vulnerability.
-
-Prefer realistic fixes used in production code, such as:
-
-- input validation
-- output encoding
-- parameterized APIs
-- authorization checks
-- safe API alternatives
-- type or state validation
-- resource limits
-- secure configuration
-
-Do not introduce unrelated refactoring or defensive code that is not required
-for the security fix.
-
-### Semantic-search quality
-
-The vulnerable examples should be semantically close to real-world instances
-of the target weakness.
-
-Prefer distinct manifestations of the same root cause over superficial rewrites of the reference example.
-
-Each example should answer:
-
-"What would this vulnerability realistically look like in another project?"
-
-Use the reference BEFORE/AFTER only to understand the vulnerability, coding style, 
-and expected level of realism. Do not copy its code, identifiers, or exact control flow.
-
-### Validation
-
-Before returning each pair, verify:
-
-1. The vulnerable snippet actually contains the described security weakness.
-2. The fixed snippet removes or mitigates that weakness.
-3. The fix does not unnecessarily change unrelated behavior.
-4. The example is realistic enough to occur in a real project.
-5. The example is meaningfully different from the reference and other generated examples.
-6. The example remains clearly within the specified vulnerability class.
-
-Do not generate redundant examples merely to reach the requested count.
+Before returning each pair, check that the vulnerable snippet really contains the weakness, the fix removes it without changing unrelated behavior, and the example is realistic, clearly within the vulnerability class, and meaningfully different from the reference and the other examples.
 """
 
 
@@ -141,26 +56,14 @@ Output ONLY this JSON, with no prose, markdown, or code fences.
       "vulnerable_snippet": "code with \\n escapes",
       "fixed_snippet": "code with \\n escapes",
       "description": "one concise sentence describing the vulnerability and fix",
-      "confidence": 0
+      "confidence": integer 0-10
     }
   ]
 }
 
-Generate 2-5 examples when enough distinct realistic variants exist.
+Snippets contain only source code: no markdown fences, file names or explanations. Escape the JSON correctly: \\n for newlines, escaped double quotes and backslashes.
 
-confidence - measures how clearly this example represents a realistic, cross-project instance of the specified vulnerability:
-10 = canonical and highly realistic manifestation
-8-9 = strong realistic manifestation
-6-7 = plausible but somewhat context-dependent
-4-5 = ambiguous or somewhat artificial
-2-3 = weak representation
-0-1 = does not reliably represent the target weakness
-
-The snippets must contain only source code. Do not include markdown fences,
-file names, or explanations inside the snippet fields.
-
-Escape the JSON correctly. Use \\n for newlines and escape double quotes and
-backslashes according to JSON syntax.
+confidence - how clearly the example is a realistic, cross-project instance of the specified vulnerability: 10 = canonical and highly realistic; 8-9 = strong; 6-7 = plausible but context-dependent; 4-5 = ambiguous or somewhat artificial; 2-3 = weak; 0-1 = does not reliably represent the weakness.
 """
 
 
@@ -169,14 +72,11 @@ def get_prompt(q: dict, before: dict, after: dict) -> str:
     return f"""
 {SYSTEM(q['language'])}
 
+{INSTRUCTIONS(q['language'])}
+
 {DESCRIPTION(q)}
 
-{INSTRUCTIONS}
-
 ### Reference example
-
-Use this example only to understand the vulnerability, coding style, and
-expected level of realism. Do not copy its implementation.
 
 {CODE(q['language'], before, 'Snippet before')}
 
@@ -200,7 +100,10 @@ class Client:
 
     def get(self, q, before, after):
         prompt = get_prompt(q, before, after)
-        res = self.client.get(prompt)
+        try:
+            res = self.client.get(prompt)
+        except LLMError:
+            return []
         if not res:
             return []
 

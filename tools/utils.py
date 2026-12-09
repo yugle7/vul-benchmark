@@ -161,9 +161,9 @@ def get_python_paths(src):
             dst[root] = []
 
         if root not in dst:
-            roots = [r for r in dst if root == r or root.startswith(f'{r}/')]
-            if not roots:
-                continue
+            # '' is the project root: it is an ancestor of every directory
+            # ('x'.startswith('/') is False, so it needs an explicit check).
+            roots = [r for r in dst if not r or root == r or root.startswith(f'{r}/')]
             root = max(roots, key=len)
 
         for file in files:
@@ -172,6 +172,31 @@ def get_python_paths(src):
 
     print('roots:', len(dst))
     return {root: paths for root, paths in dst.items() if paths}
+
+
+TEST_DIR = re.compile(r'(^|/)tests?(/|$)', re.IGNORECASE)
+MAVEN_TEST_DIR = re.compile(r'(^|/)src/test(/|$)')
+MAVEN_MAIN_DIR = re.compile(r'(^|/)src/main(/|$)')
+PYTHON_TEST_FILE = re.compile(r'(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$')
+
+
+def is_test_path(path: str) -> bool:
+    """Whether a repository-relative path is test code.
+
+    A directory named test/tests marks tests, except under src/main, where it
+    is an ordinary package (e.g. hudson/tasks/test/TestResult.java in
+    jenkinsci/junit-plugin). File names are only used for Python's pytest
+    convention: in Java, names like TestResult.java are production classes."""
+    if MAVEN_TEST_DIR.search(path):
+        return True
+    if MAVEN_MAIN_DIR.search(path):
+        return False
+    return bool(TEST_DIR.search(path)) or bool(PYTHON_TEST_FILE.search(path))
+
+
+def is_test_update(before: dict, after: dict) -> bool:
+    """True if both the before and the after function live in test code."""
+    return is_test_path(before.get('path', '')) and is_test_path(after.get('path', ''))
 
 
 def copy_files(src, dst, language) -> int:

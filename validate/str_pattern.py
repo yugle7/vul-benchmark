@@ -4,10 +4,13 @@ from apply.str_pattern import get_pattern
 from tools.const import print_module, DATA_DIR
 from tools.utils import load_examples, save_example, read_snippets, get_snippets
 
+PATTERN_SHARE = 3
+PATTERN_FLOOR = 150
+
 
 def before(q: dict) -> dict:
     snippets = get_snippets(q, 'before')
-    if len(snippets) < 2:
+    if not snippets:
         return
 
     for q in q['str_patterns']:
@@ -16,27 +19,29 @@ def before(q: dict) -> dict:
 
         n = 0
         try:
-            pattern = get_pattern(q)
+            p = get_pattern(q)
             for s in snippets:
-                if pattern.search(s, timeout=1):
+                if p.search(s, timeout=1):
                     n += 1
 
         except TimeoutError as e:
             print(e)
             q['error'] = 'timeout'
-            break
+            continue
         except Exception as e:
             print(e)
             q['error'] = 'fail'
-            break
+            continue
 
         if n == 0:
             q['error'] = 'before'
+        elif len(p.pattern) > max(PATTERN_FLOOR, max(map(len, snippets)) // PATTERN_SHARE):
+            q['error'] = 'copy'
 
 
 def after(q: dict):
     snippets = get_snippets(q, 'after')
-    if len(snippets) < 2:
+    if not snippets:
         return
 
     for q in q['str_patterns']:
@@ -53,11 +58,11 @@ def after(q: dict):
         except TimeoutError as e:
             q['error'] = 'timeout'
             print(e)
-            break
+            continue
         except Exception as e:
             print(e)
             q['error'] = 'fail'
-            break
+            continue
 
 
 def validate(q: dict) -> dict:
@@ -84,11 +89,11 @@ def validate(q: dict) -> dict:
         except TimeoutError as e:
             print(e)
             q['error'] = 'timeout'
-            break
+            continue
         except Exception as e:
             print(e)
             q['error'] = 'fail'
-            break
+            continue
 
 
 @print_module
@@ -107,15 +112,14 @@ def run_all(language):
         save_example(dst_dir, q)
 
 
-def run_one(example):
-    if not example['str_patterns']:
-        return example
-
-    before(example)
-    after(example)
-    validate(example)
-
-    return example
+def run_one(example, force=True):
+    if example['str_patterns']:
+        if force:
+            for p in example['str_patterns']:
+                p.pop('error', None)
+        before(example)
+        after(example)
+        validate(example)
 
 
 if __name__ == '__main__':

@@ -2,8 +2,12 @@ from cityhash import CityHash64
 from tree_sitter import Node
 
 
+def get_label(name: str, variant: int = 0) -> str:
+    return f'{name}#{variant}' if variant else name
+
+
 def get_k(q):
-    name = '.'.join(q.get('scopes') + [q['name']])
+    name = '.'.join(q.get('scopes') + [get_label(q['name'], q.get('variant', 0))])
     inputs = ','.join(q['inputs'])
     return CityHash64(f"{q['path']}:{name}({inputs})->{q['output']}")
 
@@ -20,6 +24,9 @@ class Place:
     start: Строка начала
     end: Строка конца
     trivial: Тривиальный
+    variant: Порядковый номер определения с тем же именем и входами в той же
+        области видимости (0 - первое). Различает функции, объявленные в
+        разных ветках if/else, try/except, singledispatch и т.п.
     """
 
     def __init__(
@@ -37,6 +44,7 @@ class Place:
 
         self.arity = (0, 0)
         self.alias: str = ""
+        self.variant: int = 0
 
         self.inputs: list[str] = []
         self.output: str = ""
@@ -55,23 +63,27 @@ class Place:
         self.stub: str = ""
 
     @property
+    def label(self) -> str:
+        return get_label(self.name, self.variant)
+
+    @property
     def psn(self) -> str:
         return '.'.join([self.package] + self.scopes + [self.name])
 
     @property
     def ni(self) -> str:
         inputs = ','.join(self.inputs)
-        return f'{self.name}({inputs})'
+        return f'{self.label}({inputs})'
 
     @property
     def psni(self) -> str:
-        name = '.'.join([self.package] + self.scopes + [self.name])
+        name = '.'.join([self.package] + self.scopes + [self.label])
         inputs = ','.join(self.inputs)
         return f'{name}({inputs})'
 
     @property
     def psnio(self) -> str:
-        name = '.'.join([self.package] + self.scopes + [self.name])
+        name = '.'.join([self.package] + self.scopes + [self.label])
         inputs = ','.join(self.inputs)
         return f'{name}({inputs})->{self.output}' if self.output else f'{name}({inputs})'
 
@@ -82,7 +94,7 @@ class Place:
 
     @property
     def k(self) -> str:
-        name = '.'.join(self.scopes + [self.name])
+        name = '.'.join(self.scopes + [self.label])
         inputs = ','.join(self.inputs)
         return CityHash64(f'{self.path}:{name}({inputs})->{self.output}')
 
@@ -92,6 +104,7 @@ class Place:
             "package": self.package,
             "scopes": self.scopes,
             "name": self.name,
+            "variant": self.variant,
             "inputs": self.inputs,
             "output": self.output,
             "start": self.start,

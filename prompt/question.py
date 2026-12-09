@@ -1,7 +1,7 @@
 from prompt.utils import clear, to_md
 import re
 
-PROMPT = 'v3'
+PROMPT = 'v4'
 
 
 def SYSTEM(language):

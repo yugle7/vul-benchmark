@@ -172,6 +172,7 @@ class SnippetEmbedder(BaseEmbedder):
     max_length = 1024
 
     def __init__(self):
+        super().__init__()
         import torch
         from transformers import AutoModel, AutoTokenizer
 
@@ -217,7 +218,7 @@ class SnippetEmbedder(BaseEmbedder):
         return self.get_embeddings(snippets)
 
 
-embedder = SnippetEmbedder() if os.path.exists(SnippetEmbedder.MODEL_PATH) else BaseEmbedder()
+embedder = SnippetEmbedder()
 
 
 @print_module
@@ -268,6 +269,7 @@ def run_one(example, snippets):
     candidates = list(embedder.run(vulnerable_snippets))
     print('snippet candidates:', len(candidates))
     return [c['key'] for c in candidates]
+
 
 if __name__ == '__main__':
     import argparse

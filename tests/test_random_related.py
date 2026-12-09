@@ -10,6 +10,7 @@ from tools.const import DATA_DIR
 from tools.utils import load_examples
 
 from analyze import main as analyze
+from validate import main as validate
 
 if __name__ == '__main__':
     language = 'python'
@@ -36,6 +37,7 @@ if __name__ == '__main__':
         cwe = ', '.join(q.get('cwe_ids') or [])
 
         analyze.run_one(q)
+        validate.run_one(q)
         for state in ['before', 'after']:
             commit = r[state]['commit']
             src = f'{DATA_DIR}/git/src/{project}/{commit}'

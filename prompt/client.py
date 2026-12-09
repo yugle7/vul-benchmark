@@ -1,11 +1,14 @@
 import os
+import random
 import re
+import time
 
 import httpx
 
 import requests
 import json
 
+from prompt.cache import DiskCache, cache_key
 from tools.utils import safe, get_device
 
 from dotenv import load_dotenv
@@ -213,40 +216,81 @@ class JsonApiWorm:
                 return parse_json(res)
 
 
+class LLMError(Exception):
+    """No usable reply: a transport or HTTP failure after the retries, or a reply that
+    is not a JSON object. It is never cached, so the next run asks again."""
+
+
 class JsonApiTgpt:
     max_tokens: int = 4096
     timeout: int = 600
+    retries: int = 5  # timeouts, 429 and 5xx are retried with exponential backoff
 
-    def __init__(self, model="tgpt/text.reasoning.sota"):
+    def __init__(self, model="tgpt/text.reasoning.sota", cache: DiskCache | None = DiskCache.from_env()):
         self.api_key = os.getenv('TGPT_API_KEY')
         self.api_url = os.getenv('TGPT_API_URL')
         self.model = model
-
-    @safe(1)
-    def get(self, prompt: str):
-        client = httpx.Client(
-            base_url=self.api_url,
+        self.cache = cache  # replies by (model, prompt): a rerun costs nothing, None disables
+        self.http = httpx.Client(  # one pooled client shared by all threads
+            base_url=self.api_url or '',
             timeout=self.timeout,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
             },
         )
-        response = client.post(
-            "/chat/completions",
-            json={
-                "model": self.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": self.max_tokens,
-                "response_format": {"type": "json_object"},
-            },
-        )
-        res = response.json()['choices'][0]['message']['content']
+
+    def get(self, prompt: str) -> dict:
+        """The parsed JSON reply. Raises LLMError if there is none."""
         try:
-            return json.loads(res)
-        except Exception as e:
-            print(e)
-            return parse_json(res)
+            if not self.api_url:
+                raise LLMError('TGPT_API_URL is not set')
+
+            key = cache_key(self.model, prompt)
+            if self.cache and (res := self.cache.get(key)):
+                return res
+
+            for attempt in range(self.retries + 1):
+                if attempt:
+                    time.sleep(2 ** attempt * random.uniform(0.5, 1))
+                try:
+                    response = self.http.post(
+                        "/chat/completions",
+                        json={
+                            "model": self.model,
+                            "messages": [{"role": "user", "content": prompt}],
+                            "max_tokens": self.max_tokens,
+                            "response_format": {"type": "json_object"},
+                        },
+                    )
+                except httpx.TransportError as e:
+                    error = f'{type(e).__name__}: {e}'
+                    continue
+
+                if response.status_code == 200:
+                    break
+                error = f'HTTP {response.status_code}: {response.text[:200]}'
+                if response.status_code not in (408, 425, 429, 500, 502, 503, 504, 529):
+                    raise LLMError(error)
+            else:
+                raise LLMError(f'gave up after {self.retries + 1} attempts: {error}')
+
+            try:
+                choice = response.json()['choices'][0]
+                text = choice['message']['content']
+            except (ValueError, KeyError, IndexError, TypeError):
+                raise LLMError(f'unexpected response: {response.text[:200]}')
+
+            res = parse_json(text) if isinstance(text, str) else None
+            if not (isinstance(res, dict) and res):
+                raise LLMError(f"reply is not a JSON object (finish_reason={choice.get('finish_reason')}): {text!r:.120}")
+
+            if self.cache:
+                self.cache.put(key, res)
+            return res
+        except LLMError as e:
+            print(f'llm error: {e}')
+            raise
 
 
 JsonApi = JsonApiTgpt

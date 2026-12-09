@@ -4,6 +4,7 @@ from tools.const import print_module, DATA_DIR
 from tools.utils import save_example, load_examples, mkdir
 
 from prompt.related import Client
+from tools.parallel import pmap
 
 client = Client()
 
@@ -24,11 +25,9 @@ def run_all(language, force=False):
         i += 1
         cwe_ids = set(q['cwe_ids'])
 
-        for r in examples[i:]:
-            if not cwe_ids.intersection(r['cwe_ids']):
-                continue
+        related = [r for r in examples[i:] if cwe_ids.intersection(r['cwe_ids'])]
 
-            res = client.get(q, r)
+        for r, res in zip(related, pmap(lambda r: client.get(q, r), related)):
             if res and isinstance(res, dict):
                 res['id'] = r['id']
                 q['related'].append(res.copy())

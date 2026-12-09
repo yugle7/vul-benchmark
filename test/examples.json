@@ -1,5 +1,0 @@
-{
-  "similarity_score": 0.78,
-  "confidence": 0.92,
-  "reasoning": "Both are Jinjava sandbox bypasses leading to RCE via ObjectMapper deserialization. Similar root cause (inadequate type validation) and impact. Different attack vectors: A uses int3rpr3t3r to access config; B exploits ForTag property access. High overlap in vulnerability type and fix approach."
-}

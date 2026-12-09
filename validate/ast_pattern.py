@@ -2,9 +2,12 @@ from tqdm import tqdm
 
 from apply.ast_pattern import get_pattern
 from tools.const import print_module, DATA_DIR
-from tools.java_ast import get_s_expression
+from tools.ast import get_S
 from tools.utils import load_examples, save_example, read_snippets, get_snippets
 
+
+PATTERN_SHARE = 3
+PATTERN_FLOOR = 150
 
 def before(q: dict) -> dict:
     patterns = [p for p in q['ast_patterns'] if not p.get('error')]
@@ -12,27 +15,30 @@ def before(q: dict) -> dict:
         return
 
     snippets = get_snippets(q, 'before')
-    snippets = [get_s_expression(s) for s in snippets]
+    S = get_S(q['language'])
+    snippets = [S(s) for s in snippets]
 
     for q in patterns:
         n = 0
         try:
-            pattern = get_pattern(q)
+            p = get_pattern(q)
             for s in snippets:
-                if pattern.search(s, timeout=1):
+                if p.search(s, timeout=1):
                     n += 1
 
         except TimeoutError as e:
             print(e)
             q['error'] = 'timeout'
-            break
+            continue
         except Exception as e:
             print(e)
             q['error'] = 'fail'
-            break
+            continue
 
         if n == 0:
             q['error'] = 'before'
+        elif len(p.pattern) > max(PATTERN_FLOOR, max(map(len, snippets)) // PATTERN_SHARE):
+            q['error'] = 'copy'
 
 
 def after(q: dict):
@@ -41,7 +47,8 @@ def after(q: dict):
         return
 
     snippets = get_snippets(q, 'after')
-    snippets = [get_s_expression(s) for s in snippets]
+    S = get_S(q['language'])
+    snippets = [S(s) for s in snippets]
 
     for q in q['ast_patterns']:
         try:
@@ -54,11 +61,11 @@ def after(q: dict):
         except TimeoutError as e:
             q['error'] = 'timeout'
             print(e)
-            break
+            continue
         except Exception as e:
             print(e)
             q['error'] = 'fail'
-            break
+            continue
 
 
 def validate(q: dict) -> dict:
@@ -70,7 +77,8 @@ def validate(q: dict) -> dict:
     project = q['project']
 
     snippets = read_snippets(project, commit)
-    snippets = [get_s_expression(s) for s in snippets]
+    S = get_S(q['language'])
+    snippets = [S(s) for s in snippets]
 
     for q in patterns:
         try:
@@ -86,11 +94,11 @@ def validate(q: dict) -> dict:
         except TimeoutError as e:
             print(e)
             q['error'] = 'timeout'
-            break
+            continue
         except Exception as e:
             print(e)
             q['error'] = 'fail'
-            break
+            continue
 
 
 @print_module
@@ -112,18 +120,15 @@ def run_all(language):
         save_example(dst_dir, q)
 
 
-def run_one(example):
-    if not example['ast_patterns']:
-        return example
+def run_one(example, force=True):
+    if example['ast_patterns']:
+        if force:
+            for p in example['ast_patterns']:
+                p.pop('error', None)
 
-    for pattern in example['ast_patterns']:
-        pattern.pop('error', None)
-
-    before(example)
-    after(example)
-    validate(example)
-
-    return example
+        before(example)
+        after(example)
+        validate(example)
 
 
 if __name__ == '__main__':

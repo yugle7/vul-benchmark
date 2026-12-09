@@ -1,7 +1,6 @@
-from tqdm import tqdm
-
 from prompt.fixed import Client
 from tools.const import print_module, DATA_DIR
+from tools.parallel import pmap
 from tools.utils import load_examples, save_example, mkdir
 
 client = Client()
@@ -15,13 +14,11 @@ def run_all(language, force=True):
 
     examples = load_examples(src_dir)
 
-    for q in tqdm(examples):
-        for u in q['updates']:
-            before = u['before']
-            after = u['after']
-            if before.get('snippet') and after.get('snippet'):
-                u.update(client.get(q, before, after))
-                save_example(dst_dir, q)
+    pmap(run_one, examples, desc='fixed')
+
+    for q in examples:
+        if any(u['before'].get('snippet') and u['after'].get('snippet') for u in q['updates']):
+            save_example(dst_dir, q)
 
 
 def run_one(example):

@@ -1,7 +1,7 @@
-from prompt.client import JsonApi
+from prompt.client import JsonApi, LLMError
 from prompt.utils import to_md, get_text, get_score, DESCRIPTION
 
-PROMPT = 'v1'
+PROMPT = 'v2'
 
 def SYSTEM(language):
     return f"""
@@ -31,73 +31,43 @@ SOURCE_X    untrusted-data source
 SINK_X      security-sensitive sink
 SANITIZER_X sanitizer/validator
 
-AST nodes (list is not exhaustive; treat unlisted names as opaque structural tokens):
-- roles/statements: INVOKE, NEW, ASSIGN, RETURN, VAR_DECL, DECL, PARAM, FIELD_ACCESS, METHOD_REF, if_statement, throw_statement,
-  return_statement, expression_statement, static_initializer, method_declaration, constructor_declaration, lambda_expression.
-- expressions: binary_expression unary_expression parenthesized_expression class_literal annotation_argument_list.
+AST nodes (not exhaustive; treat unlisted names as opaque structural tokens):
+- roles/statements: INVOKE, NEW, ASSIGN, RETURN, VAR_DECL, DECL, PARAM, FIELD_ACCESS, METHOD_REF, plus grammar nodes such as if_statement, throw_statement, expression_statement, method_declaration, lambda_expression.
 - fields: OBJECT, METHOD, ARGS, LEFT, RIGHT, OP, TYPE, VALUE, CONDITION, CONSEQUENCE, OPERAND.
 
 ## Task
 
-Given the vulnerability description, vulnerable AST, and patched AST:
-
-1. Compare vulnerable and patched ASTs.
-2. Identify the minimal structural/security-relevant difference.
-3. Generate ONE generalized regex pattern matching the vulnerable structure across different {language} projects.
+From the vulnerability description, the vulnerable AST and the patched AST, find the minimal security-relevant structural difference and write ONE regex that matches the vulnerable structure in other {language} projects. Describe the vulnerable behavior, not the patched one.
 
 ### Roles
 
-If the AST uses SOURCE_* / SINK_* / SANITIZER_* tokens, preserve them verbatim. Otherwise infer which nodes play those roles from the vulnerability description and the vulnerable-vs-patched difference.
-Use the mapping internally; do not output it.
-
-When multiple sink candidates exist, prefer the one closest to the untrusted source in the AST (the call that directly consumes the source variable).
+If the AST uses SOURCE_* / SINK_* / SANITIZER_* tokens, preserve them verbatim. Otherwise infer which nodes play those roles from the description and the vulnerable-vs-patched difference. Use this mapping internally; do not output it.
+With several sink candidates, prefer the one closest to the untrusted source (the call that directly consumes the source variable).
 
 ### Structural difference
 
-Identify what the patched AST adds or removes (guard, sanitizer, safe API, constant argument). Encode the absence positionally, since the allowed constructs do not include negative lookahead:
+Find what the patch adds or removes (guard, sanitizer, safe API, constant argument). Only differences inside the function body are security-relevant; ignore class fields, constructors and unrelated declarations.
+Negative lookahead is not allowed, so encode an absence positionally:
 
-- If the patch inserts node G at position P in the vulnerable block, anchor the pattern on the node that occupies P in the vulnerable AST.
-- If the patch replaces a sink call with a safe variant, match the sink's shape (OBJECT, METHOD, ARGS) and drop the safe variant.
-- If the patch wraps the sink in an extra block/condition, match the unwrapped form directly under the enclosing block.
-  
-Only the difference inside the function body is security-relevant. Ignore differences in class fields, constructors, or unrelated declarations.
+- the patch inserts node G at position P in the vulnerable block: anchor on the node that occupies P in the vulnerable AST;
+- the patch replaces a sink call with a safe variant: match the sink's shape (OBJECT, METHOD, ARGS) and drop the safe variant;
+- the patch wraps the sink in an extra block/condition: match the unwrapped form directly under the enclosing block.
 
 ### Generalization
 
-Do NOT depend on: local/param/class/package names, project-specific identifiers, specific literals, unrelated implementation details.
-
-KEEP: important AST node types, security-relevant API names present in the AST, security-relevant AST relationships, structural context that separates the vulnerability from ordinary code.
-
-Do not copy the AST wholesale. Use the minimum structure that reliably identifies the vulnerable behavior.
+Do NOT depend on local/param/class/package names, project-specific identifiers, specific literals or unrelated details.
+KEEP important node types, security-relevant API names present in the AST, security-relevant relationships, and the context that separates the vulnerability from ordinary code: the minimum structure that reliably identifies the vulnerable behavior, not the AST copied wholesale.
 
 ### Regex constraints
 
-- Dialect: PCRE, DOTALL + MULTILINE.
-- Allowed constructs ONLY: literal text, `.*?`, `\\s*`.
-- No character classes, alternation, anchors, lookaround, or others.
-- Must match a whole function node: (method_declaration ...), (constructor_declaration ...), (lambda_expression ...), or (static_initializer ...). Choose the smallest that contains the vulnerable structure.
-- Prefer patterns where every `.*?` stays within a single statement or block. 
-  Prefer anchoring on a concrete node (VAR_DECL, INVOKE, ...) rather than `.*?` when the next literal is a closing `)`.
-- Describe the vulnerable, not the patched, behavior.
-- Return exactly ONE pattern.
+- Allowed constructs ONLY: literal text, `.*?`, `\\s*`. The parentheses of the S-expression are literal text: write `\\(` and `\\)`. No character classes, alternation, anchors, lookaround or others.
+- Match one whole function node, the smallest that contains the vulnerable structure: the definition node directly under the root, e.g. `(method_declaration ...)` in Java or `(function_definition ...)` in Python (also constructors, lambdas, static initializers).
+- Keep every `.*?` within a single statement or block. Prefer anchoring on a concrete node (VAR_DECL, INVOKE, ...) over `.*?` when the next literal is a closing `)`.
+- Write the regex as a JSON string (double every backslash). Return exactly ONE pattern.
 
 ### Fallback
 
-If the security-relevant difference cannot be expressed using only
-literal text, `.*?`, and `\\s*` — e.g. it requires tracking a value
-across statements, comparing two variable names, or asserting the
-absence of a node — return the closest structural approximation and
-set confidence <= 3. Do not introduce forbidden constructs.
-
-### Confidence
-
-- 8-10: security-relevant API names preserved, source->sink path visible, guard unambiguously absent.
-- 6-7: API names preserved, but inference partly heuristic or AST unusually normalized.
-- 4-5: API names normalized to _TYPE_/_CALL_, but structure still specific enough to be useful.
-- 2-3: position-based only, or a fallback pattern returned under the Fallback rule.
-- 0-1: example-specific or not generalizable.
-
-Confidence measures cross-project reliability, not example fit.
+If the security-relevant difference cannot be expressed with only those constructs (e.g. it needs a value tracked across statements, a comparison of two variable names, or the absence of a node), return the closest structural approximation with confidence <= 3. Never use forbidden constructs.
 """
 
 
@@ -106,7 +76,7 @@ def CODE(before, after, S):
 ## Vulnerable AST
 ```ast
 {S(before["context"])}
-````
+```
 
 ## Fixed AST
 ```ast
@@ -121,20 +91,17 @@ SCHEMA = """
 
 Return ONLY valid JSON:
 {
-    "pattern": "regular expression",
-    "description": "short explanation of the vulnerable behavior matched by the pattern",
-    "confidence": 0
+  "pattern": "regular expression",
+  "description": "short explanation of the vulnerable behavior matched by the pattern",
+  "confidence": integer 0-10
 }
 
-confidence:
-10 = highly reliable across unrelated projects
-8-9 = strong indicator
-6-7 = useful but somewhat ambiguous
-4-5 = limited generalization
-2-3 = weak / example-specific
-0-1 = not useful
-
-Confidence measures cross-project reliability, not how well the pattern matches the provided example.
+confidence is cross-project reliability, not how well the pattern fits the example:
+8-10 = security-relevant API names preserved, source->sink path visible, guard unambiguously absent
+6-7 = API names preserved, but inference partly heuristic or AST unusually normalized
+4-5 = API names normalized to _TYPE_/_CALL_, but structure still specific enough to be useful
+2-3 = position-based only, or a fallback pattern
+0-1 = example-specific or not generalizable
 """
 
 
@@ -151,9 +118,9 @@ def get_prompt(q, before, after, S):
     return f"""
 {SYSTEM(q['language'])}
 
-{DESCRIPTION(q)}
-
 {INSTRUCTIONS(q['language'])}
+
+{DESCRIPTION(q)}
 
 {CODE(before, after, S)}
 
@@ -166,7 +133,10 @@ class Client:
 
     def get(self, q, before, after, S):
         prompt = get_prompt(q, before, after, S)
-        res = self.client.get(prompt)
+        try:
+            res = self.client.get(prompt)
+        except LLMError:
+            return None
         if not res:
             return None
 

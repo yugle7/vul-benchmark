@@ -4,7 +4,6 @@ from tqdm import tqdm
 
 from tools.ast import get_S
 from tools.const import is_selected, print_module, DATA_DIR, print_time
-from tools.java_ast import get_s_expression
 from tools.utils import load_examples, save_example, load_snippets, get_related, mkdir
 
 
@@ -35,6 +34,7 @@ def run_all(language):
     mkdir(dst_dir, True)
 
     examples = load_examples(src_dir)
+    S = get_S(language)
 
     src = {q['id']: q for q in examples}
     for q in tqdm(examples):
@@ -44,7 +44,7 @@ def run_all(language):
 
         for state in ['before', 'after']:
             snippets = load_snippets(q['project'], q[state]['commit'])
-            snippets = {k: get_s_expression(v) for k, v in snippets.items()}
+            snippets = {k: S(v) for k, v in snippets.items()}
 
             for r in related:
                 dst = src[r['id']]

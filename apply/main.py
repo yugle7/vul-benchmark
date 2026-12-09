@@ -28,10 +28,9 @@ def run_one(example, project, commit):
     ]:
         dst.update(candidates)
 
-    # print('preliminary candidates:', len(dst))
-    # snippets = {key: snippets[key] for key in dst if key in snippets}
-    # return api_question.run_one(example, snippets)
-    return len(dst) > 0
+    print('preliminary candidates:', len(dst))
+    snippets = {key: snippets[key] for key in dst if key in snippets}
+    return api_question.run_one(example, snippets)
 
 
 if __name__ == '__main__':

@@ -1,7 +1,5 @@
 import re
 
-TEST_DIR = '../test'
-
 
 def get_bool(value):
     if value == 1:
@@ -47,7 +45,19 @@ def get_text(value):
     return str(value) if value else ""
 
 
+# Advisory boilerplate with no information about the vulnerability itself:
+# reference lists, credits, "for more information" contact blocks.
+NOISE_SECTION = re.compile(
+    r'^[ \t]*(?:#{1,6}|\*\*)[ \t]*(?:references?|for more information|credits?|acknowledg\w+)\b'
+    r'[^\n]*(?:\n(?![ \t]*#).*)*',
+    re.MULTILINE | re.IGNORECASE,
+)
+MARKDOWN_LINK = re.compile(r'\[([^\]]*)\]\((?:https?://|mailto:)(?:[^()\s]|\([^)]*\))*\)')  # not code like a[0](1)
+
+
 def clear(text: str) -> str:
+    text = NOISE_SECTION.sub('', text)
+    text = MARKDOWN_LINK.sub(r'\1', text)
     text = re.sub(r'^\s*#{1,6}\s+', '', text, flags=re.MULTILINE)
     text = re.sub(r'\n\s*\n', '\n\n', text)
     return text.strip()

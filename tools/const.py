@@ -11,8 +11,8 @@ DATA_DIR = os.getenv('DATA_DIR', '/data')
 MAX_FILES_COUNT = int(os.getenv('MAX_FILES_COUNT', 1500))
 MAX_CANDIDATES_COUNT = int(os.getenv('MAX_CANDIDATES_COUNT', 10))
 
-LLM_PROXY_API_KEY = os.getenv('LLM_PROXY_API_KEY')
-# assert LLM_PROXY_API_KEY
+# Updates whose before and after files are both test code are not sent to the LLM in analyze.fixed.
+SKIP_TEST_UPDATES = True
 
 YEARS = list(map(str, range(2018, 2027)))
 SEVERITIES = ['medium', 'high', 'critical']

@@ -113,6 +113,10 @@ def is_header(line: str) -> bool:
     return re.sub(r'#.*', '', line).rstrip().endswith(':')
 
 
+def strip_variant(scope: str) -> str:
+    return re.sub(r'#\d+(?=\()', '', scope)
+
+
 def not_class(scopes: list[str]) -> bool:
     return scopes[-1].endswith(')') or scopes[-1].isdigit()
 
@@ -183,6 +187,7 @@ class Extractor:
 
         self.scopes: list[str] = []
         self.flag: int = 0
+        self._variants: dict[tuple, int] = defaultdict(int)
 
         self.method_class: dict[str, str] = {}
         self.class_classes: dict[str, list[str]] = defaultdict(list)
@@ -930,8 +935,10 @@ class Extractor:
         self._method.output = get_annotation(node) or ""
         self._method.arity = (0, 0)
 
+        types = self.extract_method_inputs(parameters) if parameters is not None else []
+        self._method.variant = self.next_variant()
         if parameters is not None:
-            self.extract_method_inputs(parameters)
+            self.add_inputs(parameters, types)
 
         self._method.trivial = is_trivial(body.text.decode())
         self._method.stub = body.text.decode().strip() == '...'
@@ -953,7 +960,17 @@ class Extractor:
 
         return node.text.decode(), False
 
-    def extract_method_inputs(self, node: Node) -> None:
+    def next_variant(self) -> int:
+        # Several definitions may share scope, name and parameter names (if/else
+        # branches, try/except fallbacks, @singledispatch `_`, @overload,
+        # redefinitions). Number them in source order so each gets a unique psni.
+        # Traversal order is identical in every pass, so numbers are consistent.
+        key = (tuple(self.scopes), self._method.name, tuple(self._method.inputs))
+        n = self._variants[key]
+        self._variants[key] = n + 1
+        return n
+
+    def extract_method_inputs(self, node: Node) -> list[tuple[str, str]]:
         self._method.inputs = []
         types = []
         low = high = 0
@@ -980,7 +997,7 @@ class Extractor:
                 types.append((name, type))
 
         self._method.arity = (low, high)
-        self.add_inputs(node, types)
+        return types
 
     @has(FIELDS)
     def add_inputs(self, node: Node, types: list[tuple[str, str]]) -> None:
@@ -1261,6 +1278,8 @@ class Extractor:
         return '.'.join(base + ([tail] if tail else []))
 
     def extract(self, node: Node) -> None:
+        self._variants = defaultdict(int)
+
         if self.flag & CLASSES:
             self.imports[self.path] = {}
             self.import_modules[self.path] = {}
@@ -1288,7 +1307,7 @@ class Extractor:
         for s in place.scopes[1:]:
             if s.isdigit():
                 continue
-            scopes.append(f"def {s[:-1]}):" if s.endswith(')') else f"class {s}:")
+            scopes.append(f"def {strip_variant(s)[:-1]}):" if s.endswith(')') else f"class {s}:")
 
         if not scopes:
             return textwrap.dedent(dst)
@@ -1456,41 +1475,3 @@ class Extractor:
             data.append("\n".join(d.rstrip() for s, d in zip(selected[p], self.data[p]) if s))
 
         return re.sub(r"\n\n\n+", "\n\n", "\n\n".join(data))
-
-
-if __name__ == '__main__':
-    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test', 'python_extractor')
-
-    extractor = Extractor()
-    extractor.find_calls(src, ["main.py"])
-
-    print("\nFUNCTIONS:\n")
-    for method in extractor.methods:
-        print(method.to_json())
-
-    print("\nCONTEXT:\n")
-
-    for method in extractor.methods:
-        print(method.psni)
-        print(extractor.get_context(method))
-
-    paths = [
-        'project/main.py',
-        'project/pkg/__init__.py',
-        'project/pkg/base.py',
-        'project/pkg/util.py',
-        'project/pkg/impl.py',
-    ]
-
-    extractor = Extractor()
-    extractor.find_calls(src, paths)
-
-    print("\nPROJECT FUNCTIONS:\n")
-    for method in extractor.methods:
-        print(method.to_json())
-
-    print("\nPROJECT CONTEXT:\n")
-
-    for method in extractor.methods:
-        print(method.psni)
-        print(extractor.get_context(method))
