@@ -276,13 +276,13 @@ def tokens_used(body) -> str:
 
 
 class JsonApiTgpt:
-    max_tokens: int = int(os.getenv('LLM_MAX_TOKENS', 4096))
-    # A reasoning model spends the same budget on thinking, so a reply can be cut off or even empty:
-    # it is asked again with twice the budget, up to this.
-    max_tokens_cap: int = int(os.getenv('LLM_MAX_TOKENS_CAP', 16384))
+    max_tokens: int = 8192
+    max_tokens_limit: int = 16384
+
     empty_retries: int = 2  # replies with no text that were not cut off
-    timeout: int = 600
     retries: int = 5  # timeouts, 429 and 5xx are retried with exponential backoff
+
+    timeout: int = 600
 
     def __init__(self, model="tgpt/text.reasoning.sota", cache: DiskCache | None = DiskCache.from_env()):
         self.api_key = os.getenv('TGPT_API_KEY', '')
@@ -378,9 +378,9 @@ class JsonApiTgpt:
                 if finish == 'length':
                     if has_text:
                         cut = text
-                    if max_tokens >= self.max_tokens_cap:
+                    if max_tokens >= self.max_tokens_limit:
                         break
-                    max_tokens = min(2 * max_tokens, self.max_tokens_cap)
+                    max_tokens = min(2 * max_tokens, self.max_tokens_limit)
                     print(f'llm: reply cut off, asking again with max_tokens={max_tokens}')
                 elif not has_text and empty < self.empty_retries:
                     empty += 1

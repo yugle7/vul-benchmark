@@ -284,7 +284,7 @@ class TruncationTest(ClientTestBase):
         self.assertEqual([4096, 8192, 16384], self.budgets())
 
     def test_a_cap_equal_to_the_budget_turns_it_off(self):
-        self.api.max_tokens_cap = self.api.max_tokens
+        self.api.max_tokens_limit = self.api.max_tokens
         self.fake.script = [completion('', finish='length')] * 5
 
         with self.assertRaises(LLMError):
@@ -293,7 +293,7 @@ class TruncationTest(ClientTestBase):
 
     def test_the_error_shows_where_the_budget_went(self):
         usage = {'completion_tokens': 4096, 'completion_tokens_details': {'reasoning_tokens': 4090}}
-        self.api.max_tokens_cap = self.api.max_tokens
+        self.api.max_tokens_limit = self.api.max_tokens
         self.fake.script = [completion('', finish='length', usage=usage)]
 
         with self.assertRaisesRegex(LLMError, r'max_tokens=4096, completion_tokens=4096, reasoning_tokens=4090'):
