@@ -2,15 +2,14 @@ import random
 import sys
 from pathlib import Path
 
-from run_one import upload
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import run_one
+from prepare.context import upload
 from tools.const import DATA_DIR
 from tools.utils import load_examples
 
 from analyze import main as analyze
+from apply import main as apply
 from validate import main as validate
 
 if __name__ == '__main__':
@@ -55,5 +54,6 @@ if __name__ == '__main__':
             print('commit:', commit)
             print('cwe:', cwe)
 
-            candidates = run_one.find_candidates(q, project, commit)
+            upload(project, commit, q['language'])
+            candidates = apply.run_one(q, project, commit)
             print('candidates:', len(candidates))

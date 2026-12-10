@@ -5,7 +5,8 @@ from tqdm import tqdm
 
 from prepare.utils import get_extractor
 from tools.const import DATA_DIR, print_module
-from tools.utils import get_paths, mkdir, load_examples
+from tools.load import clone, checkout
+from tools.utils import get_paths, mkdir, load_examples, copy_files, rmdir
 
 
 def walk(src, dst, language):
@@ -16,6 +17,21 @@ def walk(src, dst, language):
         print("paths:", len(paths))
 
         make(src, dst, paths, language)
+
+
+def upload(project, commit, language):
+    src = f'{DATA_DIR}/git/src/{project}/{commit}'
+
+    if not os.path.exists(src):
+        tmp = f'{DATA_DIR}/tmp/{project}/{commit}'
+        clone(project, tmp)
+        checkout(tmp, commit)
+        copy_files(tmp, src, language)
+        rmdir(tmp)
+
+    dst = f'{DATA_DIR}/git/dst/{project}/{commit}'
+    if not os.path.exists(dst):
+        walk(src, dst, language)
 
 
 def make(src, dst, paths, language):

@@ -21,7 +21,7 @@
 
 Для уязвимости A берутся похожие уязвимости B. Описания, паттерны и сниппеты B применяются к функциям проекта A в состояниях `before` и `after` (`before` — до исправления, `after` — после); найденные функции сохраняются как кандидаты. Кандидат — не подтверждённая уязвимость, а функция для дальнейшей проверки.
 
-`run_one` проверяет проект на уязвимость
+`apply.run_one` проверяет проект на уязвимость
 
 | Метод          | Как ищет                                                                     |
 |----------------|------------------------------------------------------------------------------|
@@ -90,31 +90,26 @@ python -m validate.main --language java
 
 ## Проверка проекта
 
-`run_one.py` проверяет один проект на одну уязвимость:
+Один проект проверяется на одну уязвимость в два шага:
 
 1. `main.run_one(example)` готовит `example`: загружает метаданные проекта, коммиты до/после исправления, извлекает функции, генерирует и валидирует паттерны и сниппеты.
-2. `find_candidates(example, project, commit)` скачивает и разбирает проверяемый проект, если его нет локально, и запускает `apply.run_one`.
+2. `prepare.context.upload(project, commit, language)` скачивает и разбирает проверяемый проект, если его нет локально, а `apply.main.run_one(example, project, commit)` применяет к нему паттерны, сниппеты, правила и LLM.
 
-Пример входного `example` — в блоке `__main__` файла `run_one.py`.
+Пример входного `example` — в `tests/test_run_one.py` (`MainScenarioTest`).
 
 ```python
 import main
-import run_one
+from apply import main as apply
+from prepare.context import upload
 
 example = {...}
 example = main.run_one(example)
 
-results = run_one.find_candidates(
-    example,
-    "jenkinsci/semantic-versioning-plugin",
-    "647ed2e32acf543c2865c654a0287c73efea0bf3",
-)
-```
+project = "jenkinsci/semantic-versioning-plugin"
+commit = "647ed2e32acf543c2865c654a0287c73efea0bf3"
 
-Готовый пример запуска:
-
-```bash
-python run_one.py
+upload(project, commit, example["language"])
+results = apply.run_one(example, project, commit)
 ```
 
 Требования:
@@ -123,7 +118,7 @@ python run_one.py
 - для `question` — запущенный `vllm_server.py`;
 - если проект уже есть в `$DATA_DIR/git/src/{project}/{commit}`, скачивание пропускается; функции при необходимости извлекаются автоматически.
 
-`find_candidates` возвращает список результатов методов: `ast_pattern`, `str_pattern`, `snippet`, `rules` (tbank и community), `classify`, `question`.
+`apply.run_one` возвращает список результатов методов: `ast_pattern`, `str_pattern`, `snippet`, `rules` (tbank и community), `classify`, `question`.
 
 Тесты:
 

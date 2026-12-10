@@ -9,7 +9,7 @@
         ↓
 список проверяемых проектов
         ↓
-find_candidates для каждого проекта/коммита   ← run_one.find_candidates
+поиск кандидатов для каждого проекта/коммита   ← upload + apply.run_one
         ↓
 объединение/дедупликация кандидатов
         ↓
@@ -19,8 +19,8 @@ find_candidates для каждого проекта/коммита   ← run_on
 Точки вставки:
 
 1. **Сразу после intake-задачи**, где описание безопасника сохранено и нормализовано: вызывать `main.run_one(example)`. Это одна задача на одну уязвимость.
-2. **После подготовки `example` и получения списка проектов**: вызывать `run_one.find_candidates(example, project, commit)` один раз на каждый проект/коммит. Это удобно делать через dynamic task mapping.
-3. **Перед запуском дорогого агента**: сначала объединить результаты методов `find_candidates`, убрать дубликаты по `key`, затем передавать кандидатов агенту.
+2. **После подготовки `example` и получения списка проектов**: вызывать `upload(project, commit, example['language'])`, затем `apply.run_one(example, project, commit)` один раз на каждый проект/коммит. Это удобно делать через dynamic task mapping.
+3. **Перед запуском дорогого агента**: сначала объединить результаты методов `apply.run_one`, убрать дубликаты по `key`, затем передавать кандидатов агенту.
 
 Схема DAG:
 
@@ -34,7 +34,8 @@ def prepare(description: dict) -> str:
 @task
 def find(example_path: str, project: str, commit: str) -> str:
     example = load_json(example_path)
-    results = run_one.find_candidates(example, project, commit)
+    upload(project, commit, example['language'])
+    results = apply.run_one(example, project, commit)
     return save_json(results)
 
 
@@ -97,11 +98,11 @@ return f"artifacts/{vuln_id}/example.json"
 
 ## Важные нюансы для этих функций
 
-- `main.run_one` и `find_candidates` пишут в `$DATA_DIR` (`git/src`, `git/dst`, `res`, `tmp`). Все Airflow-воркеры должны видеть этот каталог, иначе каждый воркер будет скачивать проект заново.
-- `find_candidates` сам клонирует проект и извлекает функции, если их нет. Это удобно, но требует `git`, `GITHUB_TOKEN` и доступа к GitHub с воркера.
-- `main.run_one` требует LLM-доступы и `prepare/analyze`-пайплайн; `find_candidates` дополнительно запускает CodeBERT, эмбеддинги, Semgrep и `question` (для `question` нужен `vllm_server.py` или внешний LLM).
-- Результат `find_candidates` — список результатов методов, а не объединённый список функций. Сохраняйте его в JSON и добавляйте отдельную задачу агрегации перед агентом.
+- `main.run_one`, `upload` и `apply.run_one` пишут в `$DATA_DIR` (`git/src`, `git/dst`, `res`, `tmp`). Все Airflow-воркеры должны видеть этот каталог, иначе каждый воркер будет скачивать проект заново.
+- `upload` сам клонирует проект и извлекает функции, если их нет. Это удобно, но требует `git`, `GITHUB_TOKEN` и доступа к GitHub с воркера.
+- `main.run_one` требует LLM-доступы и `prepare/analyze`-пайплайн; `apply.run_one` дополнительно запускает CodeBERT, эмбеддинги, Semgrep и `question` (для `question` нужен `vllm_server.py` или внешний LLM).
+- Результат `apply.run_one` — список результатов методов, а не объединённый список функций. Сохраняйте его в JSON и добавляйте отдельную задачу агрегации перед агентом.
 - Для одного `project/commit` не запускайте несколько одинаковых mapped-задач параллельно: они используют общие пути `$DATA_DIR/tmp/{project}/{commit}` и `$DATA_DIR/git/...`.
 - Если проектов сотни/тысячи, dynamic mapping создаст много task instances. Тогда лучше батчить проекты или запускать отдельный sub-DAG на проект.
 
-Итог: `main.run_one` — одна задача после получения описания; `find_candidates` — mapped-задача на каждый проект; между ними передавайте не сами данные, а `example_path`/URI через XCom, а крупные JSON храните в `$DATA_DIR` или объектном хранилище.
+Итог: `main.run_one` — одна задача после получения описания; `upload` + `apply.run_one` — mapped-задача на каждый проект; между ними передавайте не сами данные, а `example_path`/URI через XCom, а крупные JSON храните в `$DATA_DIR` или объектном хранилище.

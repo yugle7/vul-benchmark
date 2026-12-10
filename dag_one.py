@@ -3,7 +3,8 @@ from datetime import datetime
 from airflow.sdk import dag, task
 
 import main
-from run_one import find_candidates
+from apply import main as apply
+from prepare.context import upload
 
 
 @dag(
@@ -21,7 +22,8 @@ def pipeline():
 
     @task
     def run_find_candidates(example, project, commit) -> dict:
-        return find_candidates(example, project, commit)
+        upload(project, commit, example['language'])
+        return apply.run_one(example, project, commit)
 
     example = run_prepare()
     for project, commit in []:

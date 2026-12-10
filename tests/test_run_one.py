@@ -7,92 +7,81 @@ from contextlib import ExitStack, contextmanager
 from unittest.mock import Mock, patch
 
 import main
-import run_one
 from analyze import ast_pattern, fixed, snippet, str_pattern
+from apply import main as apply
 from apply import question as apply_question
 from apply import rules as apply_rules
+from prepare import context
+from tools.const import DATA_DIR
 from tools.utils import load_snippets
 
 
-class FindCandidatesTest(unittest.TestCase):
-    def setUp(self):
-        self.example = {'language': 'java'}
-        self.apply_run_one = Mock(return_value=['candidate'])
-
+class UploadTest(unittest.TestCase):
     @contextmanager
     def patches(self, exists):
         with ExitStack() as stack:
-            stack.enter_context(patch.object(run_one.apply, 'run_one', self.apply_run_one))
-            stack.enter_context(patch.object(run_one, 'DATA_DIR', '/data'))
-            stack.enter_context(patch.object(run_one.os.path, 'exists', side_effect=exists))
-            clone = stack.enter_context(patch.object(run_one, 'clone'))
-            checkout = stack.enter_context(patch.object(run_one, 'checkout'))
-            copy_files = stack.enter_context(patch.object(run_one, 'copy_files'))
-            rmdir = stack.enter_context(patch.object(run_one, 'rmdir'))
-            walk = stack.enter_context(patch.object(run_one, 'walk'))
+            stack.enter_context(patch.object(context, 'DATA_DIR', '/data'))
+            stack.enter_context(patch.object(context.os.path, 'exists', side_effect=exists))
+            clone = stack.enter_context(patch.object(context, 'clone'))
+            checkout = stack.enter_context(patch.object(context, 'checkout'))
+            copy_files = stack.enter_context(patch.object(context, 'copy_files'))
+            rmdir = stack.enter_context(patch.object(context, 'rmdir'))
+            walk = stack.enter_context(patch.object(context, 'walk'))
             yield clone, checkout, copy_files, rmdir, walk
 
     def test_existing_project_and_functions(self):
         with self.patches([True, True]) as (clone, checkout, copy_files, rmdir, walk):
-            result = run_one.find_candidates(self.example, 'owner/repo', 'abc')
+            context.upload('owner/repo', 'abc', 'java')
 
-        self.assertEqual(result, ['candidate'])
         clone.assert_not_called()
         checkout.assert_not_called()
         copy_files.assert_not_called()
         rmdir.assert_not_called()
         walk.assert_not_called()
-        self.apply_run_one.assert_called_once_with(self.example, 'owner/repo', 'abc')
 
     def test_downloads_and_extracts_missing_project(self):
         with self.patches([False, False]) as (clone, checkout, copy_files, rmdir, walk):
-            result = run_one.find_candidates(self.example, 'owner/repo', 'abc')
+            context.upload('owner/repo', 'abc', 'java')
 
         tmp = '/data/tmp/owner/repo/abc'
         src = '/data/git/src/owner/repo/abc'
         dst = '/data/git/dst/owner/repo/abc'
 
-        self.assertEqual(result, ['candidate'])
         clone.assert_called_once_with('owner/repo', tmp)
         checkout.assert_called_once_with(tmp, 'abc')
         copy_files.assert_called_once_with(tmp, src, 'java')
         rmdir.assert_called_once_with(tmp)
         walk.assert_called_once_with(src, dst, 'java')
-        self.apply_run_one.assert_called_once_with(self.example, 'owner/repo', 'abc')
 
     def test_downloads_without_extraction(self):
         with self.patches([False, True]) as (clone, checkout, copy_files, rmdir, walk):
-            result = run_one.find_candidates(self.example, 'owner/repo', 'abc')
+            context.upload('owner/repo', 'abc', 'java')
 
         tmp = '/data/tmp/owner/repo/abc'
         src = '/data/git/src/owner/repo/abc'
 
-        self.assertEqual(result, ['candidate'])
         clone.assert_called_once_with('owner/repo', tmp)
         checkout.assert_called_once_with(tmp, 'abc')
         copy_files.assert_called_once_with(tmp, src, 'java')
         rmdir.assert_called_once_with(tmp)
         walk.assert_not_called()
-        self.apply_run_one.assert_called_once_with(self.example, 'owner/repo', 'abc')
 
     def test_extracts_functions_for_existing_project(self):
         with self.patches([True, False]) as (clone, checkout, copy_files, rmdir, walk):
-            result = run_one.find_candidates(self.example, 'owner/repo', 'abc')
+            context.upload('owner/repo', 'abc', 'java')
 
         src = '/data/git/src/owner/repo/abc'
         dst = '/data/git/dst/owner/repo/abc'
 
-        self.assertEqual(result, ['candidate'])
         clone.assert_not_called()
         checkout.assert_not_called()
         copy_files.assert_not_called()
         rmdir.assert_not_called()
         walk.assert_called_once_with(src, dst, 'java')
-        self.apply_run_one.assert_called_once_with(self.example, 'owner/repo', 'abc')
 
 
 class MainScenarioTest(unittest.TestCase):
-    def test_main_and_find_candidates_with_mocked_llm(self):
+    def test_main_and_apply_with_mocked_llm(self):
         example = {
             'id': 'GHSA-2chv-87wj-pjv2',
             'project': 'OHDSI/WebAPI',
@@ -139,13 +128,14 @@ class MainScenarioTest(unittest.TestCase):
         llm_snippet.assert_called_once()
 
         found = Mock(return_value=['candidate'])
-        with patch.object(run_one, 'clone'), \
-             patch.object(run_one, 'checkout'), \
-             patch.object(run_one, 'copy_files'), \
-             patch.object(run_one, 'rmdir'), \
-             patch.object(run_one, 'walk'), \
-             patch.object(run_one.apply, 'run_one', found):
-            result = run_one.find_candidates(example, 'owner/repo', 'abc')
+        with patch.object(context, 'clone'), \
+             patch.object(context, 'checkout'), \
+             patch.object(context, 'copy_files'), \
+             patch.object(context, 'rmdir'), \
+             patch.object(context, 'walk'), \
+             patch.object(apply, 'run_one', found):
+            context.upload('owner/repo', 'abc', example['language'])
+            result = apply.run_one(example, 'owner/repo', 'abc')
 
         self.assertEqual(result, ['candidate'])
         found.assert_called_once_with(example, 'owner/repo', 'abc')
@@ -157,7 +147,7 @@ class RealProjectTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        src = f'{run_one.DATA_DIR}/git/src/{cls.project}/{cls.commit}'
+        src = f'{DATA_DIR}/git/src/{cls.project}/{cls.commit}'
         if not os.path.isdir(src):
             raise unittest.SkipTest(f'project is not extracted: {src}')
 
@@ -166,7 +156,7 @@ class RealProjectTest(unittest.TestCase):
             raise unittest.SkipTest('project functions are not extracted')
 
         key = next(iter(cls.snippets))
-        with open(f'{run_one.DATA_DIR}/git/dst/{cls.project}/{cls.commit}/{key}/place.json', encoding='utf-8') as file:
+        with open(f'{DATA_DIR}/git/dst/{cls.project}/{cls.commit}/{key}/place.json', encoding='utf-8') as file:
             cls.place = json.load(file)
 
     def test_apply_run_one(self):
@@ -204,7 +194,8 @@ class RealProjectTest(unittest.TestCase):
              patch.object(apply_question, 'get', side_effect=fake_get) as llm:
             output = io.StringIO()
             with redirect_stdout(output):
-                results = run_one.find_candidates(example, self.project, self.commit)
+                context.upload(self.project, self.commit, example['language'])
+                results = apply.run_one(example, self.project, self.commit)
 
         text = output.getvalue()
 
