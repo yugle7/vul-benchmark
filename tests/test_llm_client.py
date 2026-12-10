@@ -238,12 +238,12 @@ class RetryTest(ClientTestBase):
             (None, 'not a JSON object'),
         ]:
             with self.subTest(content=content):
-                self.fake.script = [completion(content, finish='length')]
+                self.fake.script = [completion(content, finish='stop')] * 5
                 with patch('builtins.print'), self.assertRaisesRegex(LLMError, pattern):
                     self.api.get(f'p-{content}')
 
     def test_truncated_reply_reports_finish_reason(self):
-        self.fake.script = [completion('{"pattern": "abc', finish='length')]
+        self.fake.script = [completion('{"pattern": "abc', finish='length')] * 3
 
         with patch('builtins.print'), self.assertRaisesRegex(LLMError, 'finish_reason=length'):
             self.api.get('p')
@@ -255,6 +255,120 @@ class RetryTest(ClientTestBase):
             self.api.get('p')
 
         self.assertEqual(1, len(self.fake.requests))
+
+
+class TruncationTest(ClientTestBase):
+    """A reasoning model spends max_tokens on thinking too: its reply is cut off or even empty."""
+
+    def budgets(self):
+        return [payload['max_tokens'] for payload in self.fake.requests]
+
+    def ask(self, prompt='p'):
+        with patch('builtins.print'):
+            return self.api.get(prompt)
+
+    def test_cut_off_reply_is_asked_again_with_twice_the_budget(self):
+        self.fake.script = [completion('', finish='length'), completion('{"a": 1}')]
+
+        self.assertEqual({'a': 1}, self.ask())
+        self.assertEqual([4096, 8192], self.budgets())
+
+        self.ask()  # the full answer is cached
+        self.assertEqual(2, len(self.fake.requests))
+
+    def test_the_budget_stops_at_the_cap(self):
+        self.fake.script = [completion(None, finish='length')] * 5
+
+        with self.assertRaisesRegex(LLMError, 'finish_reason=length, max_tokens=16384'):
+            self.ask()
+        self.assertEqual([4096, 8192, 16384], self.budgets())
+
+    def test_a_cap_equal_to_the_budget_turns_it_off(self):
+        self.api.max_tokens_cap = self.api.max_tokens
+        self.fake.script = [completion('', finish='length')] * 5
+
+        with self.assertRaises(LLMError):
+            self.ask()
+        self.assertEqual([4096], self.budgets())
+
+    def test_the_error_shows_where_the_budget_went(self):
+        usage = {'completion_tokens': 4096, 'completion_tokens_details': {'reasoning_tokens': 4090}}
+        self.api.max_tokens_cap = self.api.max_tokens
+        self.fake.script = [completion('', finish='length', usage=usage)]
+
+        with self.assertRaisesRegex(LLMError, r'max_tokens=4096, completion_tokens=4096, reasoning_tokens=4090'):
+            self.ask()
+
+    def test_empty_reply_that_was_not_cut_off_is_asked_again_as_it_is(self):
+        self.fake.script = [completion('', finish='stop'), completion(None, finish='stop'), OK]
+
+        self.assertEqual({'answer': 1}, self.ask())
+        self.assertEqual([4096] * 3, self.budgets())
+
+        self.fake.script = [completion('', finish='stop')] * 5
+        with self.assertRaisesRegex(LLMError, 'finish_reason=stop'):
+            self.ask('another')
+        self.assertEqual(3 + 3, len(self.fake.requests))  # three before, and now the first try and two retries
+
+    def test_text_that_is_not_json_is_not_asked_again(self):
+        self.fake.script = [completion('I cannot help with that.', finish='stop')] * 3
+
+        with self.assertRaises(LLMError):
+            self.ask()
+        self.assertEqual(1, len(self.fake.requests))
+
+    def test_complete_elements_of_a_cut_off_list_are_kept_but_not_cached(self):
+        text = '{"examples": [{"s": "a"}, {"s": "b"}, {"s": "tru'
+        self.fake.script = [completion(text, finish='length')] * 3
+
+        self.assertEqual({'examples': [{'s': 'a'}, {'s': 'b'}]}, self.ask())
+        self.assertEqual([4096, 8192, 16384], self.budgets())
+        self.assertIsNone(self.api.cache.get(cache_key(self.api.model, 'p')))
+
+    def test_a_cut_off_verdict_is_not_invented(self):
+        self.fake.script = [completion('{"same_function": true, "has_vulnerability": true, "fixes_vul',
+                                       finish='length')] * 3
+
+        with self.assertRaises(LLMError):
+            self.ask()
+
+    def test_refused_bigger_budget_falls_back_to_what_the_first_reply_had(self):
+        self.fake.script = [completion('{"examples": [{"s": "a"}, {"s": "tr', finish='length'),
+                            (400, {}, 'maximum context length')]
+
+        self.assertEqual({'examples': [{'s': 'a'}]}, self.ask())
+        self.assertEqual([4096, 8192], self.budgets())
+
+    def test_refused_bigger_budget_with_nothing_to_keep_reports_both(self):
+        self.fake.script = [completion('', finish='length'), (400, {}, 'maximum context length')]
+
+        with self.assertRaisesRegex(LLMError, r'HTTP 400.*before that: reply is not a JSON object'):
+            self.ask()
+
+
+class SalvageTest(unittest.TestCase):
+    def test_keeps_the_elements_before_the_cut(self):
+        for text, expected in [
+            ('{"a": [{"x": 1}, {"x": 2}, {"x"', {'a': [{'x': 1}, {'x': 2}]}),
+            ('{"a": [{"x": 1}, {"x": 2}], "b": "tr', {'a': [{'x': 1}, {'x': 2}]}),  # what follows the array is dropped
+            ('{"a": [{"f": ["I"], "p": "a"}, {"f": ["DO', {'a': [{'f': ['I'], 'p': 'a'}]}),
+            ('{"a": [[1], [2], [3', {'a': [[1], [2]]}),
+            ('Here you go:\n```json\n{"a": [{"x": 1}, {"x"', {'a': [{'x': 1}]}),
+            ('{"a": [{"x": 1}]}', {'a': [{'x': 1}]}),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(expected, client_module.salvage_truncated(text))
+
+    def test_brackets_quotes_and_escapes_inside_strings_do_not_count(self):
+        text = r'{"a": [{"s": "x}]\"{"}, {"s": "back\\"}, {"s": "y'
+
+        self.assertEqual({'a': [{'s': 'x}]"{'}, {'s': 'back\\'}]}, client_module.salvage_truncated(text))
+
+    def test_nothing_to_keep(self):
+        for text in ['', 'no json here', '{"a": 1, "b": "tru', '{"a": {"b": 1}, "c": ', '{"a": [1, 2, 3, ',
+                     '{"a": [{"x": 1']:
+            with self.subTest(text=text):
+                self.assertIsNone(client_module.salvage_truncated(text))
 
 
 class ConcurrencyTest(ClientTestBase):

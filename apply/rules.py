@@ -15,6 +15,14 @@ RULES = 'tbank'
 CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def in_place(lines, start, end) -> bool:
+    """Whether any semgrep line is inside a function.
+
+    semgrep lines are 1-based, but place.json keeps the 0-based tree-sitter rows
+    (the same ones get_snippet uses to index the file's lines)."""
+    return any(start <= l - 1 <= end for l in lines)
+
+
 def add_key(dst, candidates):
     for key in os.listdir(dst):
         with open(f'{dst}/{key}/place.json') as f:
@@ -22,7 +30,7 @@ def add_key(dst, candidates):
             for c in candidates:
                 if c['path'] != p['path']:
                     continue
-                if c['lines'] and any(p['start'] <= l <= p['end'] for l in c['lines']):
+                if in_place(c['lines'], p['start'], p['end']):
                     c['key'] = int(key)
     return candidates
 
@@ -223,7 +231,7 @@ def run_one(rules, keys, project, commit):
         if p not in keys:
             continue
         for key, start, end in keys[p]:
-            if any(start <= l <= end for l in c['lines']):
+            if in_place(c['lines'], start, end):
                 c['key'] = key
 
     print(f'{rules} candidates:', len(candidates))

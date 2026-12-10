@@ -1,4 +1,3 @@
-import os
 import random
 import sys
 from pathlib import Path
@@ -14,7 +13,7 @@ from validate import main as validate
 
 if __name__ == '__main__':
     language = 'python'
-    count = 10
+    count = 1000
 
     src_dir = f'{DATA_DIR}/res/{language}/related'
 
@@ -38,13 +37,9 @@ if __name__ == '__main__':
 
         analyze.run_one(q)
         validate.run_one(q)
+
         for state in ['before', 'after']:
             commit = r[state]['commit']
-            src = f'{DATA_DIR}/git/src/{project}/{commit}'
-            dst = f'{DATA_DIR}/git/dst/{project}/{commit}'
-
-            if not os.path.isdir(src) or not os.path.isdir(dst):
-                continue
 
             print('state:', state)
             print(f'{q["id"]} -> {r["id"]}')

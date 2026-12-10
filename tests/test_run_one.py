@@ -9,7 +9,6 @@ from unittest.mock import Mock, patch
 import main
 import run_one
 from analyze import ast_pattern, fixed, snippet, str_pattern
-from apply import main as apply_main
 from apply import question as apply_question
 from apply import rules as apply_rules
 from tools.utils import load_snippets
@@ -175,7 +174,7 @@ class RealProjectTest(unittest.TestCase):
             for root in roots:
                 candidates[root].append({
                     'path': self.place['path'],
-                    'lines': [self.place['start']],
+                    'lines': [self.place['start'] + 1],  # semgrep lines are 1-based, place rows 0-based
                     'confidence': 'HIGH',
                 })
 

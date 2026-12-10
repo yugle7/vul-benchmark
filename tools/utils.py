@@ -274,7 +274,7 @@ def get_hash(code: str) -> str:
 def load_examples(work_dir):
     dst = []
 
-    for f in os.listdir(work_dir):
+    for f in sorted(os.listdir(work_dir)):
         if f.endswith('.json'):
             with open(f"{work_dir}/{f}") as src:
                 dst.append(json.load(src))

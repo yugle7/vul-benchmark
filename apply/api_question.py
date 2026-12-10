@@ -20,6 +20,10 @@ API_URL = os.getenv('TGPT_API_URL', '')
 API_KEY = os.getenv('TGPT_API_KEY', '')
 
 
+class ConfigError(RuntimeError):
+    """The API is not configured. Unlike a failed request it is never an empty answer."""
+
+
 async def send_request(session, prompt, i, semaphore, max_retries=5):
     payload = {
         "model": MODEL,
@@ -37,7 +41,7 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
         for attempt in range(max_retries):
             try:
                 async with session.post(
-                        API_URL + "/chat/completions",
+                        f"{API_URL.rstrip('/')}/chat/completions",
                         json=payload,
                         headers=headers,
                         ssl=False
@@ -78,13 +82,18 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
 
 
 async def get(prompts):
+    if not prompts:
+        return []
+
     # Увеличиваем лимит коннектора, так как контроль теперь идет через семафор
     # Это предотвращает блокировку на уровне сокетов до того, как сработает логика семафора
     connector = aiohttp.TCPConnector(limit=NUM_REQUESTS, ssl=False)
     semaphore = asyncio.Semaphore(NUM_REQUESTS)
     timeout = aiohttp.ClientTimeout(total=TIMEOUT)
 
-    async with aiohttp.ClientSession(base_url=API_URL, connector=connector, timeout=timeout) as session:
+    # No base_url: every request already gets a full URL, and a base_url with a path
+    # but no trailing slash (e.g. https://host/v1) is rejected by aiohttp.
+    async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
         tasks = [send_request(session, prompt, k, semaphore) for k, prompt in enumerate(prompts)]
         results = await asyncio.gather(*tasks)
         return results
@@ -154,6 +163,8 @@ def run_all(language: str) -> None:
                         'prompt': PROMPT,
                         'candidates': candidates[:MAX_CANDIDATES_COUNT]
                     })
+            except ConfigError:
+                raise
             except Exception as e:
                 print(e)
                 pass
@@ -168,6 +179,8 @@ def run_one(example, snippets):
         print('api question candidates:', len(candidates))
         return candidates
 
+    except ConfigError:
+        raise
     except Exception as e:
         print(e)
         return []

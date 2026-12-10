@@ -34,15 +34,23 @@ def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
     for q in sorted(patterns, key=lambda d: -d['confidence']):
         try:
             pattern = get_pattern(q)
-            for key, s in snippets.items():
-                if pattern.search(s, timeout=1):
-                    yield {
-                        'pattern': q['pattern'],
-                        'confidence': q['confidence'],
-                        'key': key,
-                    }
         except Exception as e:
             print(e)
+            continue
+
+        for key, s in snippets.items():
+            try:
+                found = pattern.search(s, timeout=1)
+            except Exception as e:  # a timeout on one function must not drop the rest
+                print(e)
+                continue
+
+            if found:
+                yield {
+                    'pattern': q['pattern'],
+                    'confidence': q['confidence'],
+                    'key': key,
+                }
 
 
 @print_module
