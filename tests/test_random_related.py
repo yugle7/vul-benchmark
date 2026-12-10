@@ -2,6 +2,8 @@ import random
 import sys
 from pathlib import Path
 
+from run_one import upload
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import run_one
@@ -24,12 +26,18 @@ if __name__ == '__main__':
     rng = random.Random(0)
 
     for q in rng.sample(examples, min(count, len(examples))):
+        if any(state not in q for state in ['before', 'after']):
+            continue
+
         related = [
             r for r in q['related']
             if r.get('id') in by_id and not r.get('error')
         ]
         if not related:
             continue
+
+        for state in ['before', 'after']:
+            upload(q['project'], q[state]['commit'], q['language'])
 
         r = by_id[rng.choice(related)['id']]
         project = r['project']
