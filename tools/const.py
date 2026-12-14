@@ -6,7 +6,6 @@ from functools import wraps
 
 load_dotenv()
 
-DATA_DIR = '/data'
 MAX_FILES_COUNT = 200
 MAX_CANDIDATES_COUNT = 10
 
@@ -14,6 +13,7 @@ VERIFY_SSL = False
 API_URL = 'https://llm-proxy.t-tech.team/v1'
 API_KEY = os.getenv('TGPT_API_KEY')
 MODEL = 'tgpt/text.reasoning.sota'
+DATA_DIR = '/data'
 LLM_PROVIDER = 'tgpt'
 EMBED_DIR = '/embed'
 EMBED_ATTN = 'eager'
