@@ -6,7 +6,6 @@ from functools import wraps
 
 load_dotenv()
 
-WORK_DIR = '/data'
 DATA_DIR = '/data'
 MAX_FILES_COUNT = 200
 MAX_CANDIDATES_COUNT = 10
@@ -25,7 +24,6 @@ EMBED_BATCH_SIZE = 32
 # API_URL = 'https://openrouter.ai/api/v1'
 # API_KEY = os.getenv('OPENROUTER_API_KEY')
 # MODEL = 'anthropic/claude-haiku-5.5'
-# WORK_DIR = '/Users/gleb/data'
 # DATA_DIR = '/Users/gleb/data'
 # LLM_PROVIDER = 'openrouter'
 # EMBED_DIR = '/Users/gleb/data/embed'

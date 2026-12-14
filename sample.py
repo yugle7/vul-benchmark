@@ -3,7 +3,7 @@ import os
 from collections import Counter
 
 from tools.utils import load_examples
-from tools.const import is_selected, WORK_DIR, MAX_FILES_COUNT, CWE_GROUP, DATA_DIR
+from tools.const import is_selected, MAX_FILES_COUNT, CWE_GROUP, DATA_DIR
 
 
 def run_all(language):
@@ -38,7 +38,7 @@ def run_all(language):
         for cwe_id in q['cwe_ids']:
             cwes[cwe_id] += 1
 
-    work_dir = f'{WORK_DIR}/dst/{language}/sampled'
+    work_dir = f'{DATA_DIR}/dst/{language}/sampled'
     os.makedirs(work_dir, exist_ok=True)
 
     for q in examples:
