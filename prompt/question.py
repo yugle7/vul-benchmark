@@ -1,7 +1,7 @@
 from prompt.utils import clear, to_md
 import re
 
-PROMPT = 'v4'
+PROMPT = 'v5'
 
 
 def SYSTEM(language):
@@ -9,11 +9,11 @@ def SYSTEM(language):
 
 
 INSTRUCTIONS = """
-Decide whether the TARGET FUNCTION contains the same vulnerability as described below.
+Decide whether the TARGET FUNCTION contains a vulnerability of the same kind as the one described below: the same weakness and root cause. The function comes from another project, so its names, APIs, inputs and details may differ from the description.
 
 Mark VULNERABLE only when all are true in the shown code:
-- the dangerous operation or behavior from the description is present;
-- the untrusted input or state can reach it;
+- a dangerous operation or behavior of this kind is present;
+- untrusted input or state can reach it;
 - the required validation, sanitization or protection is absent.
 
 Do not mark VULNERABLE from a dangerous-looking API or a name alone.

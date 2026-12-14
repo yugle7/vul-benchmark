@@ -1,23 +1,19 @@
 import asyncio
 import aiohttp
-import os
 import random
 from tqdm import tqdm
 
 from prompt.question import get_prompt, parse, PROMPT
 from tools.const import print_module, is_selected, MAX_CANDIDATES_COUNT, DATA_DIR, print_time
+from tools.const import API_URL, API_KEY, MODEL, VERIFY_SSL
 from tools.utils import save_example, load_examples, load_snippets, get_related, mkdir
 
-MODEL = "tgpt/text.reasoning.sota"
 MAX_TOKENS = 4096
 TIMEOUT = 600
 
 NUM_REQUESTS = 20
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
-
-API_URL = os.getenv('TGPT_API_URL', '')
-API_KEY = os.getenv('TGPT_API_KEY', '')
 
 
 class ConfigError(RuntimeError):
@@ -44,7 +40,7 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
                         f"{API_URL.rstrip('/')}/chat/completions",
                         json=payload,
                         headers=headers,
-                        ssl=False
+                        ssl=VERIFY_SSL
                 ) as response:
                     if response.status == 200:
                         data = await response.json()
@@ -84,10 +80,12 @@ async def send_request(session, prompt, i, semaphore, max_retries=5):
 async def get(prompts):
     if not prompts:
         return []
+    if not API_URL:
+        raise ConfigError('no LLM API URL: set API_URL in tools/const.py')
 
     # Увеличиваем лимит коннектора, так как контроль теперь идет через семафор
     # Это предотвращает блокировку на уровне сокетов до того, как сработает логика семафора
-    connector = aiohttp.TCPConnector(limit=NUM_REQUESTS, ssl=False)
+    connector = aiohttp.TCPConnector(limit=NUM_REQUESTS, ssl=VERIFY_SSL)
     semaphore = asyncio.Semaphore(NUM_REQUESTS)
     timeout = aiohttp.ClientTimeout(total=TIMEOUT)
 

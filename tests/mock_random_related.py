@@ -17,7 +17,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ['DATA_DIR'] = DATA = tempfile.mkdtemp()  # before tools.const is imported
+import tools.const
+tools.const.DATA_DIR = DATA = tempfile.mkdtemp()  # before any module copies it from tools.const
 atexit.register(shutil.rmtree, DATA)
 
 from tools.place import get_k

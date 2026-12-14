@@ -76,7 +76,22 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Параметры окружения задаются в `.env`: `DATA_DIR`, `WORK_DIR`, `MAX_FILES_COUNT`, `MAX_CANDIDATES_COUNT`, а также токены GitHub и LLM.
+Настройки задаются в `tools/const.py`: каталоги, лимиты, LLM (`API_URL`, `MODEL`, `VERIFY_SSL`) и эмбеддинги (`EMBED_*`). В `.env` — только токены и ключи: `API_KEY` берётся из `TGPT_API_KEY` или `OPENROUTER_API_KEY`.
+
+Вне внутренней сети (например, на Mac) TGPT недоступен, а каталог `/embed` в корне не создать, поэтому в `tools/const.py` вместо первого блока включается закомментированный второй: OpenRouter и локальный каталог модели эмбеддингов. На Mac с 16 ГБ памяти eager attention при батче 32 требует больше 7,5 ГБ MPS и уводит машину в своп, поэтому там sdpa, float16 и батч 8 (косинусы расходятся с bf16+eager не больше чем на 0,02, скорость ~8 функций/с против ~4). Потолок памяти MPS читает сам PyTorch, он задаётся в `.env`:
+
+```bash
+PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.6    # потолок памяти MPS (~7 ГБ): ошибка out of memory вместо свопа
+PYTORCH_MPS_LOW_WATERMARK_RATIO=0.5     # должен быть не больше HIGH
+```
+
+Модель эмбеддингов `jinaai/jina-code-embeddings-0.5b` (~1 ГБ):
+
+```bash
+python -c "from huggingface_hub import snapshot_download; snapshot_download('jinaai/jina-code-embeddings-0.5b', local_dir='/path/to/data/embed')"
+```
+
+Ответы LLM кэшируются в `$DATA_DIR/cache/llm` по модели и промпту, поэтому повторный прогон `analyze` бесплатен; `apply.api_question` не кэшируется.
 
 ```bash
 python main.py --language java          # полный пайплайн
@@ -125,6 +140,14 @@ results = apply.run_one(example, project, commit)
 ```bash
 python -m unittest discover -v
 ```
+
+Recall и точность отбора кандидатов на парах q → r с известным ответом — функциями, которые изменил фикс r:
+
+```bash
+python tests/eval_candidates.py             # все пары; --limit N — N случайных
+```
+
+Эмбеддинги, находки semgrep и ответы LLM кэшируются в `$DATA_DIR/cache/eval`: повторный запуск платит только за новые промпты.
 
 ## Ограничения
 

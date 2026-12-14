@@ -7,7 +7,7 @@ import time
 import re
 
 from prepare.utils import get_is_code
-from tools.const import DATA_DIR, WORK_DIR, MAX_FILES_COUNT
+from tools.const import DATA_DIR
 
 
 def parse_json(response: str) -> dict | None:
@@ -197,6 +197,12 @@ def is_test_path(path: str) -> bool:
 def is_test_update(before: dict, after: dict) -> bool:
     """True if both the before and the after function live in test code."""
     return is_test_path(before.get('path', '')) and is_test_path(after.get('path', ''))
+
+
+def get_fix_commits(states: list[dict]) -> list[dict]:
+    """The advisory's fix commits among the states, if they change code: a fix commit's ancestor is its parent,
+    a release diff's is the last vulnerable release."""
+    return [s for s in states if s['ancestor']['commit'] == s.get('parent') and s.get('changes')]
 
 
 def copy_files(src, dst, language) -> int:

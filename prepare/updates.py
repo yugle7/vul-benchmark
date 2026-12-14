@@ -9,8 +9,8 @@ from heapq import nsmallest, nlargest
 import numpy as np
 
 from prepare.utils import get_extractor
-from tools.const import DATA_DIR, print_module
-from tools.utils import load_examples, save_example, get_hash, mkdir, example_exists, get_device
+from tools.const import DATA_DIR, print_module, EMBED_DIR, EMBED_ATTN, EMBED_DTYPE, EMBED_BATCH_SIZE
+from tools.utils import load_examples, save_example, get_hash, mkdir, example_exists, get_device, get_fix_commits
 
 from tqdm import tqdm
 
@@ -271,9 +271,11 @@ class CodeEmbedder:
 
 
 class SnippetEmbedder:
-    MODEL_PATH = "/embed"
+    MODEL_PATH = EMBED_DIR  # the settings and their memory limits: tools.const
+    batch_size = EMBED_BATCH_SIZE
+    attn_implementation = EMBED_ATTN
+    dtype = EMBED_DTYPE
 
-    batch_size = 32
     max_length = 1024
     device = get_device()
 
@@ -285,9 +287,9 @@ class SnippetEmbedder:
 
         self.model = AutoModel.from_pretrained(
             self.MODEL_PATH,
-            torch_dtype=torch.bfloat16,
+            torch_dtype=getattr(torch, self.dtype),
             trust_remote_code=True,
-            attn_implementation="eager",
+            attn_implementation=self.attn_implementation,
             device_map=self.device
         ).to(self.device)
 
@@ -429,7 +431,8 @@ def run_all(language, force=False):
         commits = get_change_commits(states)
         if not commits:
             continue
-        paths = get_changed_paths(states)
+        fixes = get_fix_commits(states) or states  # a release diff also changes functions unrelated to the fix
+        paths = get_changed_paths(fixes)
         if not paths:
             continue
 
@@ -437,7 +440,7 @@ def run_all(language, force=False):
         if not extractors:
             continue
 
-        methods = get_changed_methods(states, extractors, commits)
+        methods = get_changed_methods(fixes, extractors, commits)
         if not methods:
             continue
 
@@ -460,7 +463,8 @@ def run_one(example):
     if not commits:
         return example
 
-    paths = get_changed_paths(states)
+    fixes = get_fix_commits(states) or states  # a release diff also changes functions unrelated to the fix
+    paths = get_changed_paths(fixes)
     if not paths:
         return example
 
@@ -470,7 +474,7 @@ def run_one(example):
     if not extractors:
         return example
 
-    methods = get_changed_methods(states, extractors, commits)
+    methods = get_changed_methods(fixes, extractors, commits)
     if not methods:
         return example
 

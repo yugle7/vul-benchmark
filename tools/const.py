@@ -6,10 +6,32 @@ from functools import wraps
 
 load_dotenv()
 
-WORK_DIR = os.getenv('WORK_DIR', '/work')
-DATA_DIR = os.getenv('DATA_DIR', '/data')
-MAX_FILES_COUNT = int(os.getenv('MAX_FILES_COUNT', 1500))
-MAX_CANDIDATES_COUNT = int(os.getenv('MAX_CANDIDATES_COUNT', 10))
+WORK_DIR = '/data'
+DATA_DIR = '/data'
+MAX_FILES_COUNT = 200
+MAX_CANDIDATES_COUNT = 10
+
+VERIFY_SSL = False
+API_URL = 'https://llm-proxy.t-tech.team/v1'
+API_KEY = os.getenv('TGPT_API_KEY')
+MODEL = 'tgpt/text.reasoning.sota'
+LLM_PROVIDER = 'tgpt'
+EMBED_DIR = '/embed'
+EMBED_ATTN = 'eager'
+EMBED_DTYPE = 'bfloat16'
+EMBED_BATCH_SIZE = 32
+
+# VERIFY_SSL = True
+# API_URL = 'https://openrouter.ai/api/v1'
+# API_KEY = os.getenv('OPENROUTER_API_KEY')
+# MODEL = 'anthropic/claude-haiku-5.5'
+# WORK_DIR = '/Users/gleb/data'
+# DATA_DIR = '/Users/gleb/data'
+# LLM_PROVIDER = 'openrouter'
+# EMBED_DIR = '/Users/gleb/data/embed'
+# EMBED_ATTN = 'sdpa'
+# EMBED_DTYPE = 'float16'
+# EMBED_BATCH_SIZE = 8
 
 # Updates whose before and after files are both test code are not sent to the LLM in analyze.fixed.
 SKIP_TEST_UPDATES = True

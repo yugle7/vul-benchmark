@@ -9,6 +9,7 @@ import requests
 import json
 
 from prompt.cache import DiskCache, cache_key
+from tools.const import API_KEY, API_URL, MODEL
 from tools.utils import safe, get_device
 
 from dotenv import load_dotenv
@@ -97,6 +98,11 @@ class TextApi:
 
 
 def parse_json(text):
+    try:
+        return json.loads(text)  # a whole JSON reply: ``` inside its strings is code, not a fence
+    except ValueError:
+        pass
+
     m = re.search(r'```(?:json)?\s*(.*?)\s*```', text, re.DOTALL)
     if not m:
         m = re.search(r'(\{[\s\S]*})', text)
@@ -177,6 +183,7 @@ class JsonApiGroq:
             except Exception as e:
                 print(e)
                 return parse_json(res)
+
 
 class JsonApiWorm:
     max_tokens: int = 512
@@ -275,7 +282,7 @@ def tokens_used(body) -> str:
     return ''.join(f', {name}={usage[name]}' for name in ('completion_tokens', 'reasoning_tokens') if name in usage)
 
 
-class JsonApiTgpt:
+class JsonApi:
     max_tokens: int = 8192
     max_tokens_limit: int = 16384
 
@@ -284,21 +291,15 @@ class JsonApiTgpt:
 
     timeout: int = 600
 
-    def __init__(self, model="tgpt/text.reasoning.sota", cache: DiskCache | None = DiskCache.from_env()):
-        self.api_key = os.getenv('TGPT_API_KEY', '')
-        self.api_url = os.getenv('TGPT_API_URL', '')
-
-        assert self.api_url
-        assert self.api_key
-
-        self.model = model
+    def __init__(self, cache: DiskCache | None = DiskCache.from_env()):
+        self.model = MODEL
 
         self.cache = cache  # replies by (model, prompt): a rerun costs nothing, None disables
         self.http = httpx.Client(  # one pooled client shared by all threads
-            base_url=self.api_url,
+            base_url=API_URL,
             timeout=self.timeout,
             headers={
-                "Authorization": f"Bearer {self.api_key}",
+                "Authorization": f"Bearer {API_KEY}",
                 "Content-Type": "application/json",
             },
         )
@@ -399,8 +400,6 @@ class JsonApiTgpt:
             print(f'llm error: {e}')
             raise
 
-
-JsonApi = JsonApiTgpt
 
 if __name__ == '__main__':
     client = JsonApi()

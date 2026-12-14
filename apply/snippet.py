@@ -7,7 +7,8 @@ import numpy as np
 from tqdm import tqdm
 
 from tools.const import is_selected, print_module, MAX_CANDIDATES_COUNT, DATA_DIR, print_time
-from tools.utils import load_snippets, get_related, mkdir
+from tools.const import EMBED_DIR, EMBED_ATTN, EMBED_DTYPE, EMBED_BATCH_SIZE
+from tools.utils import load_snippets, get_related, mkdir, get_snippets
 from tools.utils import load_examples, save_example
 
 
@@ -106,6 +107,7 @@ class BaseEmbedder:
 
     batch_size: int = 32
     similarity = 0.6
+    top = 10  # the closest functions are candidates even below the threshold: across projects similarity is low
 
     embeddings = []
     keys = []
@@ -155,10 +157,11 @@ class BaseEmbedder:
         embeddings = self.get_embeddings(snippets)
 
         similarities = self.embeddings @ embeddings.T
-        res = zip(np.argmax(similarities, axis=1), np.max(similarities, axis=1))
+        best = similarities.max(axis=1)
+        top = set(np.argsort(-best)[:self.top].tolist())
 
-        for key, (j, s) in zip(self.keys, res):
-            if s > self.similarity:
+        for i, (key, j, s) in enumerate(zip(self.keys, similarities.argmax(axis=1), best)):
+            if s > self.similarity or i in top:
                 yield {
                     'similarity': float(s),
                     'snippet': snippets[j],
@@ -167,9 +170,12 @@ class BaseEmbedder:
 
 
 class SnippetEmbedder(BaseEmbedder):
-    MODEL_PATH = '/embed'
+    MODEL_PATH = EMBED_DIR  # the settings and their memory limits: tools.const
     model_name = MODEL_PATH
     max_length = 1024
+    batch_size = EMBED_BATCH_SIZE
+    attn_implementation = EMBED_ATTN
+    dtype = EMBED_DTYPE
 
     def __init__(self):
         super().__init__()
@@ -183,9 +189,9 @@ class SnippetEmbedder(BaseEmbedder):
         self.tokenizer = AutoTokenizer.from_pretrained(self.MODEL_PATH, trust_remote_code=True)
         self.model = AutoModel.from_pretrained(
             self.MODEL_PATH,
-            torch_dtype=torch.bfloat16,
+            torch_dtype=getattr(torch, self.dtype),
             trust_remote_code=True,
-            attn_implementation='eager',
+            attn_implementation=self.attn_implementation,
             device_map=self.device,
         ).to(self.device)
         self.model.eval()
@@ -261,12 +267,14 @@ def run_all(language):
 
 @print_time
 def run_one(example, snippets):
-    vulnerable_snippets = [s['vulnerable_snippet'] for s in example.get('snippets', []) if not s.get('error')]
-    if not vulnerable_snippets or not snippets:
+    generated = [s['vulnerable_snippet'] for s in example.get('snippets', []) if not s.get('error')]
+    real = get_snippets(example, 'before')  # the example's own vulnerable functions
+    if not snippets or not (generated or real):
         return []
 
     embedder.set_embeddings(snippets)
-    candidates = list(embedder.run(vulnerable_snippets))
+    # each list gets its own top: one shared top finds fewer
+    candidates = [c for queries in (generated, real) if queries for c in embedder.run(queries)]
     print('snippet candidates:', len(candidates))
     return [c['key'] for c in candidates]
 

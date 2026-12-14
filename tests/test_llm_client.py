@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from prompt import client as client_module
 from prompt.cache import DiskCache, cache_key
-from prompt.client import JsonApiTgpt, LLMError
+from prompt.client import JsonApi, LLMError
 from tools.parallel import pmap
 
 
@@ -80,11 +80,14 @@ class ClientTestBase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-        env = patch.dict(os.environ, {
-            'NO_PROXY': '*', 'no_proxy': '*', 'TGPT_API_URL': self.fake.url, 'TGPT_API_KEY': 'test-key',
-        })
+        env = patch.dict(os.environ, {'NO_PROXY': '*', 'no_proxy': '*'})
         env.start()
         self.addCleanup(env.stop)
+
+        for name, value in [('API_URL', self.fake.url), ('API_KEY', 'test-key')]:  # never the real API of tools.const
+            constant = patch.object(client_module, name, value)
+            constant.start()
+            self.addCleanup(constant.stop)
 
         sleep = patch.object(client_module.time, 'sleep')
         self.sleeps = []
@@ -94,7 +97,7 @@ class ClientTestBase(unittest.TestCase):
         self.api = self.make()
 
     def make(self, cache=True):
-        api = JsonApiTgpt(cache=DiskCache(self.tmp.name) if cache else None)
+        api = JsonApi(cache=DiskCache(self.tmp.name) if cache else None)
         api.http.timeout = httpx.Timeout(5)
         return api
 

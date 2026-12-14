@@ -303,6 +303,8 @@ def add_changes(project: str, states: list[dict], is_code):
 
 @safe()
 def clone(project: str, dst: str) -> None:
+    """An empty repository with the project as origin: checkout fetches only the commit it needs, as a full clone
+    of a big repository (e.g. py-pdf/pypdf) does not fit the timeout."""
     if os.path.exists(dst):
         return True
 
@@ -310,17 +312,10 @@ def clone(project: str, dst: str) -> None:
     mkdir(dst)
 
     try:
-        args = ["git", "clone", f"https://github.com/{project}.git", dst]
-
-        res = subprocess.run(
-            args,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-
-        if res.returncode != 0:
-            raise Exception(f"{project}: {res.stderr}")
+        for args in (["init", "-q"], ["remote", "add", "origin", f"https://github.com/{project}.git"]):
+            res = subprocess.run(["git", "-C", dst, *args], capture_output=True, text=True, timeout=120)
+            if res.returncode != 0:
+                raise Exception(f"{project}: {res.stderr}")
 
     except subprocess.TimeoutExpired:
         print("Превышен таймаут при клонировании репозитория")
@@ -340,14 +335,10 @@ def checkout(src: str, commit: str) -> None:
     print('checkout:', commit)
 
     try:
-        res = subprocess.run(
-            ["git", "-C", src, "checkout", commit],
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        if res.returncode != 0:
-            raise Exception(f"{commit}: {res.stderr}")
+        for args in (["fetch", "-q", "--depth", "1", "origin", commit], ["checkout", "-q", "FETCH_HEAD"]):
+            res = subprocess.run(["git", "-C", src, *args], capture_output=True, text=True, timeout=600)
+            if res.returncode != 0:
+                raise Exception(f"{commit}: {res.stderr}")
 
     except subprocess.TimeoutExpired:
         print("Превышен таймаут при чекауте")

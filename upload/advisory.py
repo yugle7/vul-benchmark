@@ -2,6 +2,7 @@ import re
 from functools import lru_cache
 
 from tools.load import github_get, get_date
+from tools.utils import safe
 from upload.version import to_version
 
 
@@ -38,12 +39,20 @@ def get_compare_commits(project, before, after):
 
 
 def get_reference_commits(project, advisory):
-    dst = []
-    for q in advisory['references']:
-        m = re.search(rf'https://github.com/{project}/commit/(\w+)', q)
-        if m:
-            dst.append(m[1])
-    return dst
+    """Fix commits the advisory links to, also inside a pull request; without them, its merged pull requests."""
+    refs, p = advisory['references'], re.escape(project)
+    commits = [m[1] for r in refs if (m := re.search(rf'github\.com/{p}/(?:pull/\d+/)?commits?/([0-9a-f]{{7,40}})', r, re.I))]
+    if commits:
+        return commits
+    pulls = [m[1] for r in refs if (m := re.search(rf'github\.com/{p}/pull/(\d+)', r, re.I))]
+    return [c for n in pulls if (c := get_merge_commit(project, n))]
+
+
+@safe(tries=1, sleep=0)
+def get_merge_commit(project, number):
+    """The commit that merged a pull request; the API version tools.load asks for has no merge_commit_sha."""
+    events = github_get(f'repos/{project}/issues/{number}/events', per_page=100)
+    return next((e['commit_id'] for e in events or [] if e['event'] == 'merged'), None)
 
 
 def get_project(advisory):
@@ -51,11 +60,11 @@ def get_project(advisory):
     if not url:
         return None
 
-    m = re.search(r'https://github.com/([-\w]+/[-\w]+)', url)
+    m = re.search(r'https?://(?:www\.)?github\.com/([-\w]+/[-\w.]+)', url)  # repository names may have dots
     if not m and 'http' not in url:
-        m = re.search(r'([-\w]+/[-\w]+)', url)
+        m = re.search(r'([-\w]+/[-\w.]+)', url)
 
-    return m[1] if m else print(url)
+    return m[1].removesuffix('.git') if m else print(url)
 
 
 def has_patched_version(advisory):
