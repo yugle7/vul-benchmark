@@ -4,7 +4,7 @@ from collections import defaultdict
 
 from tqdm import tqdm
 
-from tools.const import DATA_DIR, print_module, YEARS, SEVERITIES
+from tools.const import DATA_DIR, print_module, YEARS, SEVERITIES, CWES
 from tools.load import get_tag_commit
 from tools.utils import save_example
 from upload.advisories import get_ecosystem
@@ -43,6 +43,9 @@ def run_all(language):
 
     for advisory in tqdm(advisories):
         if advisory['published_at'][:4] not in YEARS:
+            continue
+
+        if all(c['cwe_id'] not in CWES for c in advisory['cwes']):
             continue
 
         if advisory['severity'] not in SEVERITIES:
@@ -104,4 +107,3 @@ if __name__ == '__main__':
 
     args = args.parse_args()
     run_all(args.language)
-
