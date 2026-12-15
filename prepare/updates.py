@@ -10,7 +10,7 @@ import numpy as np
 
 from prepare.utils import get_extractor
 from tools.const import DATA_DIR, print_module, EMBED_DIR, EMBED_ATTN, EMBED_DTYPE, EMBED_BATCH_SIZE
-from tools.utils import load_examples, save_example, get_hash, mkdir, example_exists, get_device, get_fix_commits
+from tools.utils import load_examples, save_example, get_hash, mkdir, example_exists, get_device, is_test_path
 
 from tqdm import tqdm
 
@@ -42,16 +42,18 @@ def get_changed_lines(patch: str) -> tuple[list[int], list[int]]:
 
 
 def get_change_states(states: list[dict]) -> list[dict]:
-    reachable = states[-1]['reachable']
-    return [s for s in states if 'changes' in s and s['reachable'] == reachable]
+    return [s for s in states if 'changes' in s]
 
 
-def get_changed_paths(states: list[dict], n=16) -> list[str]:
+def get_changed_paths(states: list[dict], is_hint, n=16) -> list[str]:
+    """The n most changed code files outside tests; hinted ones first."""
     scores = defaultdict(float)
 
     for s in states:
         for change in s['changes']:
             path = change['filename']
+            if is_test_path(path):
+                continue
             if change['status'] != 'modified':
                 scores[path] += 2
                 continue
@@ -59,11 +61,7 @@ def get_changed_paths(states: list[dict], n=16) -> list[str]:
             scores[path] += log(1 + len(before)).real
             scores[path] += log(1 + len(after)).real
 
-    if len(scores) <= n:
-        return list(scores.keys())
-
-    scores = [(score, path) for path, score in scores.items()]
-    return [path for score, path in nlargest(n, scores)]
+    return nlargest(n, scores, key=lambda path: (is_hint(path), scores[path]))
 
 
 def get_change_commits(states: list[dict]) -> list[str]:
@@ -425,60 +423,28 @@ def run_all(language, force=False):
         if not force and example_exists(dst_dir, q):
             continue
 
-        states = get_change_states(q['states'])
-        if not states:
-            continue
-        commits = get_change_commits(states)
-        if not commits:
-            continue
-        fixes = get_fix_commits(states) or states  # a release diff also changes functions unrelated to the fix
-        paths = get_changed_paths(fixes)
-        if not paths:
-            continue
-
-        extractors = get_state_extractors(f'{DATA_DIR}/git/src/{q["project"]}', commits, paths, language)
-        if not extractors:
-            continue
-
-        methods = get_changed_methods(fixes, extractors, commits)
-        if not methods:
-            continue
-
-        q['updates'] = get_method_updates(methods)
-        n += len(q['updates'])
-        save_example(dst_dir, q)
+        if run_one(q).get('updates'):
+            n += len(q['updates'])
+            save_example(dst_dir, q)
 
     print('updates:', n)
 
 
 def run_one(example):
-    language = example['language']
-    project = example['project']
-
+    """Functions the release diff changes. The fix is among them; a file the advisory's linked commits change or its
+    text names comes first, the rest by the size of its change."""
     states = get_change_states(example['states'])
-    if not states:
-        return example
-
     commits = get_change_commits(states)
-    if not commits:
+    linked = {c['filename'] for s in example.get('references', []) for c in s.get('changes', [])}
+    text = example.get('details') or ''
+    paths = get_changed_paths(states, lambda path: path in linked or os.path.basename(path) in text)
+    if not commits or not paths:
         return example
 
-    fixes = get_fix_commits(states) or states  # a release diff also changes functions unrelated to the fix
-    paths = get_changed_paths(fixes)
-    if not paths:
-        return example
-
-    extractors = get_state_extractors(
-        f'{DATA_DIR}/git/src/{project}', commits, paths, language
-    )
-    if not extractors:
-        return example
-
-    methods = get_changed_methods(fixes, extractors, commits)
-    if not methods:
-        return example
-
-    example['updates'] = get_method_updates(methods)
+    extractors = get_state_extractors(f'{DATA_DIR}/git/src/{example["project"]}', commits, paths, example['language'])
+    methods = extractors and get_changed_methods(states, extractors, commits)
+    if methods:
+        example['updates'] = get_method_updates(methods)
     return example
 
 

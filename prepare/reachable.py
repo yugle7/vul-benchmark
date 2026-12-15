@@ -14,41 +14,18 @@ def run_all(language):
     examples = load_examples(src_dir)
 
     for q in tqdm(examples):
-        for s in q['states']:
-            s['reachable'] = is_reachable(q['project'], s['commit'], q['branch'])
-
-        s = q['states'][-1]
-        q['after'] = {
-            'commit': s['commit'],
-            'date': s['date']
-        }
-        reachable = s['reachable']
-        ancestors = [s['ancestor'] for s in q['states'] if s['reachable'] == reachable]
-        if not ancestors:
-            continue
-        q['before'] = min(ancestors, key=lambda a: a['date'])
-        save_example(dst_dir, q)
+        save_example(dst_dir, run_one(q))
 
 
 def run_one(example):
-    for state in example['states']:
-        state['reachable'] = is_reachable(
-            example['project'], state['commit'], example['branch']
-        )
+    """One vulnerable range: the default branch's, otherwise the newest; before and after are its two releases."""
+    for s in example['states']:
+        s['reachable'] = is_reachable(example['project'], s['commit'], example['branch'])
 
-    state = example['states'][-1]
-    example['after'] = {
-        'commit': state['commit'],
-        'date': state['date'],
-    }
-
-    reachable = state['reachable']
-    ancestors = [
-        state['ancestor']
-        for state in example['states']
-        if state['reachable'] == reachable
-    ]
-    example['before'] = min(ancestors, key=lambda ancestor: ancestor['date'])
+    s = max(example['states'], key=lambda s: (s['reachable'], s['date']))
+    example['states'] = [s]
+    example['before'] = s['ancestor']
+    example['after'] = {'commit': s['commit'], 'date': s['date']}
     return example
 
 

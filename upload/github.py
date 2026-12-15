@@ -1,5 +1,6 @@
 import json
 import os
+from collections import defaultdict
 
 from tqdm import tqdm
 
@@ -7,7 +8,7 @@ from tools.const import DATA_DIR, print_module, YEARS, SEVERITIES
 from tools.load import get_tag_commit
 from tools.utils import save_example
 from upload.advisories import get_ecosystem
-from upload.advisory import get_reference_commits, get_fix_states, get_project, has_patched_version
+from upload.advisory import get_reference_commits, get_fix_states, get_project, has_patched_version, load_state
 
 
 def get_cvss(advisory):
@@ -28,55 +29,64 @@ def run_all(language):
     os.makedirs(dst_dir, exist_ok=True)
 
     src_dir = f'{DATA_DIR}/src/{ecosystem}'
-    for file in tqdm(os.listdir(src_dir)):
+    advisories = []
+    for file in os.listdir(src_dir):
         if file.endswith('.json'):
-            with (open(f'{src_dir}/{file}', encoding='utf-8') as src):
-                advisory = json.load(src)
+            with open(f'{src_dir}/{file}', encoding='utf-8') as src:
+                advisories.append(json.load(src))
 
-                if advisory['published_at'][:4] not in YEARS:
-                    continue
+    others = defaultdict(list)  # package -> (id, CWE ids, vulnerable range): what may still cover a patched release
+    for a in advisories:
+        for v in a['vulnerabilities']:
+            if v['vulnerable_version_range']:
+                others[v['package']['name'].lower()].append((a['ghsa_id'], {w['cwe_id'] for w in a['cwes']}, v['vulnerable_version_range']))
 
-                if advisory['severity'] not in SEVERITIES:
-                    continue
+    for advisory in tqdm(advisories):
+        if advisory['published_at'][:4] not in YEARS:
+            continue
 
-                project = get_project(advisory)
-                if not project:
-                    n += 1
-                    continue
+        if advisory['severity'] not in SEVERITIES:
+            continue
 
-                if not has_patched_version(advisory):
-                    n += 1
-                    continue
+        project = get_project(advisory)
+        if not project:
+            n += 1
+            continue
 
-                tag_commit = get_tag_commit(project)
-                if not tag_commit:
-                    n += 1
-                    continue
+        if not has_patched_version(advisory):
+            n += 1
+            continue
 
-                commits = get_reference_commits(project, advisory)
-                states = get_fix_states(advisory, project, tag_commit, commits)
-                if not states:
-                    n += 1
-                    continue
+        tag_commit = get_tag_commit(project)
+        if not tag_commit:
+            n += 1
+            continue
 
-                dst = {
-                    'id': advisory['ghsa_id'],
-                    'cve_ids': [advisory['cve_id']] if advisory['cve_id'] else [],
-                    'cwe_ids': [q['cwe_id'] for q in advisory['cwes']],
-                    'project': project,
-                    'published': advisory['published_at'],
-                    'details': advisory['description'],
-                    'commits': commits,
-                    'severity': advisory['severity'],
-                    'reviewed': advisory['type'] == 'reviewed',
-                    'cvss': get_cvss(advisory),
-                    'states': states
-                }
+        commits = get_reference_commits(project, advisory)
+        states = get_fix_states(advisory, project, tag_commit, commits, others)
+        if not states:
+            n += 1
+            continue
 
-                if 'summary' in advisory:
-                    dst['summary'] = advisory['summary']
+        dst = {
+            'id': advisory['ghsa_id'],
+            'cve_ids': [advisory['cve_id']] if advisory['cve_id'] else [],
+            'cwe_ids': [q['cwe_id'] for q in advisory['cwes']],
+            'project': project,
+            'published': advisory['published_at'],
+            'details': advisory['description'],
+            'commits': commits,
+            'severity': advisory['severity'],
+            'reviewed': advisory['type'] == 'reviewed',
+            'cvss': get_cvss(advisory),
+            'states': states,
+            'references': [{**s, 'ancestor': {'commit': s['parent']}} for c in commits if (s := load_state(project, c))]
+        }
 
-                save_example(dst_dir, dst)
+        if 'summary' in advisory:
+            dst['summary'] = advisory['summary']
+
+        save_example(dst_dir, dst)
 
     print(n)
 

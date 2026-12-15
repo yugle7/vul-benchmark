@@ -199,12 +199,6 @@ def is_test_update(before: dict, after: dict) -> bool:
     return is_test_path(before.get('path', '')) and is_test_path(after.get('path', ''))
 
 
-def get_fix_commits(states: list[dict]) -> list[dict]:
-    """The advisory's fix commits among the states, if they change code: a fix commit's ancestor is its parent,
-    a release diff's is the last vulnerable release."""
-    return [s for s in states if s['ancestor']['commit'] == s.get('parent') and s.get('changes')]
-
-
 def copy_files(src, dst, language) -> int:
     is_code = get_is_code(language)
     count = 0
@@ -266,7 +260,7 @@ def safe(tries=3, sleep=30):
 
 def rm_comments(code: str) -> str:
     code = re.sub(r"/\*.*?\*/", " ", code, flags=re.DOTALL)
-    return re.sub(r"//.*", " ", code)
+    return re.sub(r"(//|#).*", " ", code)
 
 
 def rm_spaces(code: str) -> str:

@@ -1,9 +1,9 @@
 from prompt.client import JsonApi, LLMError
 from prompt.utils import get_bool, get_score, get_text, DESCRIPTION, to_md
 from tools.const import SKIP_TEST_UPDATES
-from tools.utils import is_test_update, is_test_path, get_fix_commits
+from tools.utils import is_test_update, is_test_path
 
-PROMPT = 'v3'
+PROMPT = 'v4'
 
 
 def SYSTEM(language):
@@ -15,7 +15,7 @@ INSTRUCTIONS = """
 
 Decide whether AFTER is a genuine security fix, in this function, for the vulnerability described by the CVE/CWE/summary.
 Use callers/callees and context when available to assess relevance and reachability. Do not require complete end-to-end proof when the context is insufficient, and do not invent missing data flow.
-The fix commit, when shown, is the advisory's fix: it may also change code outside this function (a new helper, a constant, a regex) that completes the fix of this function.
+BEFORE is from the last vulnerable release and AFTER from the release that fixed the vulnerability, so the change may also hold unrelated work. The commits the advisory links to, when shown, are hints to its fix: they may be partial or unrelated, and they may change code outside this function (a new helper, a constant, a regex) that completes the fix of this function.
 
 ### same_function
 
@@ -27,7 +27,7 @@ BEFORE contains the concrete vulnerable behavior described, and it is relevant t
 
 ### fixes_vulnerability
 
-AFTER, with the rest of the fix commit, makes that behavior unexploitable through this function: it validates, sanitizes, escapes, authorizes or constrains input/state, removes or replaces the unsafe operation, changes arguments or control flow, or enforces the missing security property. The unsafe operation may remain if AFTER prevents the condition that made it exploitable, for example through a changed constant or a new helper it calls. A partial fix counts: other paths may remain vulnerable.
+AFTER, with the rest of the fix, makes that behavior unexploitable through this function: it validates, sanitizes, escapes, authorizes or constrains input/state, removes or replaces the unsafe operation, changes arguments or control flow, or enforces the missing security property. The unsafe operation may remain if AFTER prevents the condition that made it exploitable, for example through a changed constant or a new helper it calls. A partial fix counts: other paths may remain vulnerable.
 It is not a fix if the dangerous operation is still reachable through the same vulnerable path, validation is applied to the wrong value or after the dangerous operation, or the change is only refactoring, logging, formatting, tests or error messages.
 
 Be conservative: do not assume a change is security-related without code evidence.
@@ -75,17 +75,18 @@ def CODE(language: str, code: dict, title: str) -> str:
 """
 
 
-MAX_DIFF = 6000  # characters of a fix commit's diff in a prompt
+MAX_DIFF = 6000  # characters of a linked commit's diff in a prompt
 
 
 def FIX(q: dict) -> str:
-    """The advisory's fix commits: their messages and diffs outside tests, so that a fix outside the function is visible."""
+    """The commits the advisory links to: their messages and diffs outside tests, so that a fix outside the function is
+    visible. They may be partial or unrelated: the function itself comes from the release diff."""
     dst = []
-    for s in get_fix_commits(q.get('states', [])):
+    for s in q.get('references', []):
         diff = '\n'.join(f"--- {c['filename']}\n{c['patch']}" if 'patch' in c else f"--- {c['filename']}: {c['status']}"
-                         for c in s['changes'] if not is_test_path(c['filename']))
+                         for c in s.get('changes', []) if not is_test_path(c['filename']))
         dst.append(f"- Message: {s.get('message', '').strip()[:500]}\n\n```diff\n{diff[:MAX_DIFF]}\n```")
-    return '### Fix commit\n\n' + '\n\n'.join(dst) if dst else ''
+    return '### Commits the advisory links to\n\n' + '\n\n'.join(dst) if dst else ''
 
 
 @to_md

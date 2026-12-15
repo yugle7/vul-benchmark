@@ -144,7 +144,7 @@ python -m unittest discover -v
 Recall и точность отбора кандидатов на парах q → r с известным ответом — функциями, которые изменил фикс r:
 
 ```bash
-python tests/eval_candidates.py             # все пары; --limit N — N случайных
+python check/candidates.py --language python
 ```
 
 Эмбеддинги, находки semgrep и ответы LLM кэшируются в `$DATA_DIR/cache/eval`: повторный запуск платит только за новые промпты.
@@ -157,7 +157,8 @@ python tests/eval_candidates.py             # все пары; --limit N — N �
 
 ## Структура
 
-- `upload/`, `prepare/`, `analyze/`, `validate/`, `apply/`, `check/` — этапы пайплайна;
+- `upload/`, `prepare/`, `analyze/`, `validate/`, `apply/` — этапы пайплайна;
+- `check/` — проверка бенчмарка и отбора кандидатов;
 - `classify/` — отдельный эксперимент с Semgrep, в пайплайн не входит;
 - `prompt/` — промпты и клиенты LLM;
 - `tools/` — GitHub, клонирование, извлечение функций, пути;

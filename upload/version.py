@@ -5,16 +5,18 @@ from functools import cache
 
 from tools.load import github_get
 
-notes = {'milestone': -4, 'beta': -3, 'alpha': -2, 'rc': -1, 'final': 0}
+notes = {'dev': -5, 'alpha': -4, 'beta': -3, 'milestone': -2, 'rc': -1, 'final': 0, 'post': 1}
+short = {'a': 'alpha', 'b': 'beta', 'c': 'rc', 'pre': 'rc'}  # PEP 440: 1.0a1, 2.0b3, 3.0c1
 
 
 @cache
 def to_version(tag):
     tag = tag.lower().replace('-', '.').replace('_', '.')
-    tag = re.sub(r'(final|rc|alpha|beta|milestone)', r'.\1.', tag)
+    tag = re.sub(r'(?<=\d)\.?(a|b|c|pre)(?=\.?\d)', lambda m: f'.{short[m[1]]}.', tag)
+    tag = re.sub(r'(final|rc|alpha|beta|milestone|dev|post)', r'.\1.', tag)
     tag = re.sub(r'\.m(\d+)', r'.milestone.\1.', tag)
 
-    m = re.findall(r'v?(\d+(?:\.|\d+|final|rc|alpha|beta|milestone)*)', tag)
+    m = re.findall(r'v?(\d+(?:\.|\d+|final|rc|alpha|beta|milestone|dev|post)*)', tag)
     if not m:
         return None
 
@@ -22,6 +24,10 @@ def to_version(tag):
     v = [int(q) if q.isdigit() else notes[q] for q in max(t, key=len) if q] + [0, 0, 0, 0]
 
     return tuple(v[:5])
+
+
+def is_release(version):
+    return min(version) >= 0  # not dev, alpha, beta, milestone or rc
 
 
 def get_gradle_property(project, commit, name):

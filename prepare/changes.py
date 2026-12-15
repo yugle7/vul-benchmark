@@ -22,12 +22,12 @@ def run_all(language, force=True):
     commits = {p: get_commit(p) for p in tqdm(projects)}
 
     for q in tqdm(examples):
-        add_changes(q['project'], q['states'], is_code)
+        add_changes(q['project'], q['states'] + q.get('references', []), is_code)  # the linked commits: hints to the fix
         q['commit'] = commits[q['project']]
         save_example(dst_dir, q)
 
 def run_one(example):
-    add_changes(example['project'], example['states'], get_is_code(example['language']))
+    add_changes(example['project'], example['states'] + example.get('references', []), get_is_code(example['language']))
     # example['commit'] = get_commit(example['project'])
 
 
