@@ -9,7 +9,7 @@ def run_all(language):
     snippet.run_all(language)
 
     classify.run_all(language)
-    question.run_all(language)
+    # question.run_all(language)
 
 
 def run_one(example, project, commit):

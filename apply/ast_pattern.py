@@ -13,9 +13,9 @@ def get_pattern(q):
 
 
 def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
-    for q in sorted(patterns, key=lambda d: -d['confidence']):
+    for p in sorted(patterns, key=lambda d: -d['confidence']):
         try:
-            pattern = get_pattern(q)
+            pattern = get_pattern(p)
         except Exception as e:
             print(e)
             continue
@@ -29,49 +29,43 @@ def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
 
             if found:
                 yield {
-                    'pattern': q['pattern'],
-                    'confidence': q['confidence'],
+                    'pattern': p['pattern'],
+                    'confidence': p['confidence'],
                     'key': key,
                 }
 
 
 @print_module
 def run_all(language):
-    src_dir = f'{DATA_DIR}/res/{language}/related'
-    dst_dir = f'{DATA_DIR}/dst/{language}/ast_pattern'
-    mkdir(dst_dir, True)
+    src_dir = f'{DATA_DIR}/res/{language}/ast_patterns'
 
     examples = load_examples(src_dir)
     S = get_S(language)
 
     src = {q['id']: q for q in examples}
-    for q in tqdm(examples):
-        related = [r for r in get_related(q) if r['id'] in src]
-        if not related:
-            continue
+    with open(f'{src_dir}/results.csv', 'w') as f:
+        for q in tqdm(examples):
+            related = [r for r in get_related(q) if r['id'] in src]
+            if not related:
+                continue
 
-        for state in ['before', 'after']:
-            snippets = load_snippets(q['project'], q[state]['commit'])
-            snippets = {k: S(v) for k, v in snippets.items()}
+            for state in ['before', 'after']:
+                snippets = load_snippets(q['project'], q[state]['commit'])
+                snippets = {k: S(v) for k, v in snippets.items()}
 
-            for r in related:
-                dst = src[r['id']]
-                if not is_selected(dst):
-                    continue
+                for r in related:
+                    dst = src[r['id']]
+                    if not is_selected(dst):
+                        continue
 
-                patterns = [p for p in dst['ast_patterns'] if not p.get('error')]
-                if not patterns:
-                    continue
+                    patterns = [p for p in dst['ast_patterns'] if not p.get('error')]
+                    if not patterns:
+                        continue
 
-                candidates = list(get_candidates(snippets, patterns))
-                q['results'].append({
-                    'id': r['id'],
-                    'state': state,
-                    'method': 'ast_pattern',
-                    'candidates': candidates
-                })
-
-        save_example(dst_dir, q)
+                    for c in get_candidates(snippets, patterns):
+                        f.write(','.join(map(str, (
+                            q['id'], r['id'], state, c['key'], c['confidence']
+                        ))) + '\n')
 
 
 @print_time
@@ -99,7 +93,7 @@ if __name__ == '__main__':
     args.add_argument(
         "--language",
         type=str,
-        default="java"
+        default="python"
     )
 
     args = args.parse_args()

@@ -55,39 +55,35 @@ def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
 
 @print_module
 def run_all(language):
-    src_dir = f'{DATA_DIR}/res/{language}/related'
-    dst_dir = f'{DATA_DIR}/dst/{language}/str_pattern'
-    mkdir(dst_dir, True)
+    src_dir = f'{DATA_DIR}/res/{language}/str_patterns'
 
     examples = load_examples(src_dir)
     src = {q['id']: q for q in examples}
 
-    for q in tqdm(examples):
-        related = [r for r in get_related(q) if r['id'] in src]
-        if not related:
-            continue
+    with open(f'{src_dir}/results.csv', 'w') as f:
 
-        for state in ['before', 'after']:
-            snippets = load_snippets(q['project'], q[state]['commit'])
+        for q in tqdm(examples):
+            related = [r for r in get_related(q) if r['id'] in src]
+            if not related:
+                continue
 
-            for r in related:
-                dst = src[r['id']]
-                if not is_selected(dst):
-                    continue
+            for state in ['before', 'after']:
+                snippets = load_snippets(q['project'], q[state]['commit'])
 
-                patterns = [p for p in dst['str_patterns'] if not p.get('error')]
-                if not patterns:
-                    continue
+                for r in related:
+                    dst = src[r['id']]
+                    if not is_selected(dst):
+                        continue
 
-                candidates = list(get_candidates(snippets, patterns))
-                q['results'].append({
-                    'id': r['id'],
-                    'state': state,
-                    'method': 'str_pattern',
-                    'candidates': candidates[:MAX_CANDIDATES_COUNT]
-                })
+                    patterns = [p for p in dst['str_patterns'] if not p.get('error')]
+                    if not patterns:
+                        continue
 
-        save_example(dst_dir, q)
+                    for c in get_candidates(snippets, patterns):
+                        f.write(','.join(map(str, (
+                            q['id'], r['id'], state, c['key'], c['confidence']
+                        ))) + '\n')
+
 
 
 @print_time
@@ -111,7 +107,7 @@ if __name__ == '__main__':
     args.add_argument(
         "--language",
         type=str,
-        default="java"
+        default="python"
     )
 
     args = args.parse_args()

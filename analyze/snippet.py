@@ -49,7 +49,7 @@ if __name__ == '__main__':
     args.add_argument(
         "--language",
         type=str,
-        default="java"
+        default="python"
     )
 
     args = args.parse_args()

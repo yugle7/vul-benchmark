@@ -230,51 +230,50 @@ embedder = SnippetEmbedder()
 @print_module
 def run_all(language):
     src_dir = f'{DATA_DIR}/res/{language}/related'
-    dst_dir = f'{DATA_DIR}/dst/{language}/similarity'
-    mkdir(dst_dir, True)
 
     examples = load_examples(src_dir)
     src = {q['id']: q for q in examples}
 
-    for q in tqdm(examples):
-        related = [r for r in get_related(q) if r['id'] in src]
-        if not related:
-            continue
+    with open(f'{src_dir}/results.csv', 'w') as f:
+        for q in tqdm(examples):
+            related = [r for r in get_related(q) if r['id'] in src]
+            if not related:
+                continue
 
-        for state in ['before', 'after']:
-            snippets = load_snippets(q['project'], q[state]['commit'])
-            embedder.set_embeddings(snippets)
+            for state in ['before', 'after']:
+                snippets = load_snippets(q['project'], q[state]['commit'])
+                embedder.set_embeddings(snippets)
 
-            for r in related:
-                dst = src[r['id']]
-                if not is_selected(dst):
-                    continue
+                for r in related:
+                    dst = src[r['id']]
+                    if not is_selected(dst):
+                        continue
 
-                snippets = [s['vulnerable_snippet'] for s in dst['snippets'] if not s.get('error')]
-                if not snippets:
-                    continue
+                    generated = [s['vulnerable_snippet'] for s in dst['snippets'] if not s.get('error')]
+                    if not generated:
+                        continue
 
-                candidates = list(embedder.run(snippets))
-                q['results'].append({
-                    'id': r['id'],
-                    'state': state,
-                    'method': embedder.model_name,
-                    'candidates': candidates[:MAX_CANDIDATES_COUNT]
-                })
+                    for c in embedder.run(snippets):
+                        f.write(','.join(map(str, (
+                            q['id'], r['id'], state, c['key'], c['confidence']
+                        ))) + '\n')
 
-        save_example(dst_dir, q)
 
 
 @print_time
 def run_one(example, snippets):
+    if not snippets:
+        return []
     generated = [s['vulnerable_snippet'] for s in example.get('snippets', []) if not s.get('error')]
     real = get_snippets(example, 'before')  # the example's own vulnerable functions
-    if not snippets or not (generated or real):
+
+    vulnerable_snippets = generated + real
+    if not vulnerable_snippets:
         return []
 
     embedder.set_embeddings(snippets)
     # each list gets its own top: one shared top finds fewer
-    candidates = [c for queries in (generated, real) if queries for c in embedder.run(queries)]
+    candidates = [c for snippets in vulnerable_snippets if snippets for c in embedder.run(snippets)]
     print('snippet candidates:', len(candidates))
     return [c['key'] for c in candidates]
 
