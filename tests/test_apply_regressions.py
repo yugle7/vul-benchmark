@@ -33,13 +33,12 @@ class RulesLinesTest(unittest.TestCase):
             with open(f'{folder}/place.json', 'w') as f:
                 json.dump({'path': 'a.py', 'start': start, 'end': end}, f)
 
-    def scan(self, lines):
-        def fake_scan(roots, candidates, rule, timeout=300):
-            candidates[roots[0]].append({'path': 'a.py', 'lines': lines})
+    def scan(self, lines, cwe_ids=('CWE-78',)):
+        def fake_scan(roots):
+            return {roots[0]: [{'path': 'a.py', 'lines': lines, 'cwe_ids': list(cwe_ids)}]}
 
-        keys = rules.get_keys('o/p', 'c')
         with patch.object(rules, 'scan', fake_scan):
-            return rules.run_one('tbank', keys, 'o/p', 'c')
+            return sorted(rules.run_one({'cwe_ids': ['CWE-78']}, 'o/p', 'c'))
 
     def test_a_finding_on_the_last_line_belongs_to_the_function(self):
         self.assertEqual([1], self.scan([5]))
@@ -54,10 +53,9 @@ class RulesLinesTest(unittest.TestCase):
     def test_a_one_line_function(self):
         self.assertEqual([3], self.scan([10]))
 
-    def test_add_key_uses_the_same_mapping(self):
-        candidates = [{'path': 'a.py', 'lines': [5]}, {'path': 'a.py', 'lines': [2]}]
-        rules.add_key(f'{self.tmp.name}/git/dst/o/p/c', candidates)
-        self.assertEqual([1, None], [c.get('key') for c in candidates])
+    def test_a_finding_of_another_cwe_is_not_a_candidate(self):
+        self.assertEqual([], self.scan([5], ['CWE-79']))
+        self.assertEqual([], self.scan([5], []))
 
 
 class GetCandidatesTimeoutTest(unittest.TestCase):

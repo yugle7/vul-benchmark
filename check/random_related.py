@@ -84,7 +84,7 @@ def start_mock():
     patch.object(str_pattern.client, 'get', Mock(return_value=[{'pattern': r'eval\(', 'flags': [], 'confidence': 10}])).start()
     patch.object(ast_pattern.client, 'get', Mock(return_value={'pattern': r'\(METHOD SINK_COMMAND\)', 'confidence': 10})).start()
     patch.object(snippet.client, 'get', Mock(return_value=[{'vulnerable_snippet': VULNERABLE, 'confidence': 10}])).start()
-    patch.object(rules, 'scan').start()
+    patch.object(rules, 'scan', Mock(return_value={})).start()
     patch.object(api_question, 'get', answer).start()
 
 

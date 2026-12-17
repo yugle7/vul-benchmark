@@ -1,8 +1,8 @@
 from tqdm import tqdm
 
 import regex as re
-from tools.const import is_selected, print_module, MAX_CANDIDATES_COUNT, DATA_DIR, print_time
-from tools.utils import load_examples, save_example, load_snippets, get_related, mkdir
+from tools.const import is_selected, print_module, DATA_DIR, print_time
+from tools.utils import load_examples, load_snippets, get_related
 
 FLAGS = {
     'ASCII': re.ASCII,
@@ -30,7 +30,7 @@ def get_pattern(q):
     return re.compile(rf'{pattern}', flags)
 
 
-def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
+def get_candidates(snippets: dict, patterns: list[dict]):
     for q in sorted(patterns, key=lambda d: -d['confidence']):
         try:
             pattern = get_pattern(q)
@@ -57,13 +57,12 @@ def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
 def run_all(language):
     src_dir = f'{DATA_DIR}/res/{language}/str_patterns'
 
-    examples = load_examples(src_dir)
-    src = {q['id']: q for q in examples}
+    examples = load_examples(f'{DATA_DIR}/res/{language}/related')
+    src = {q['id']: q for q in load_examples(f'{src_dir}')}
 
     with open(f'{src_dir}/results.csv', 'w') as f:
-
         for q in tqdm(examples):
-            related = [r for r in get_related(q) if r['id'] in src]
+            related = [src[r['id']] for r in get_related(q) if r['id'] in src and is_selected(src[r['id']])]
             if not related:
                 continue
 
@@ -71,19 +70,11 @@ def run_all(language):
                 snippets = load_snippets(q['project'], q[state]['commit'])
 
                 for r in related:
-                    dst = src[r['id']]
-                    if not is_selected(dst):
-                        continue
-
-                    patterns = [p for p in dst['str_patterns'] if not p.get('error')]
-                    if not patterns:
-                        continue
-
+                    patterns = [p for p in r['str_patterns'] if not p.get('error')]
                     for c in get_candidates(snippets, patterns):
                         f.write(','.join(map(str, (
                             r['id'], q['id'], q['project'], q[state]['commit'], state, c['key'], c['confidence']
                         ))) + '\n')
-
 
 
 @print_time

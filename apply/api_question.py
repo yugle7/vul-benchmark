@@ -1,12 +1,10 @@
 import asyncio
 import aiohttp
 import random
-from tqdm import tqdm
 
-from prompt.question import get_prompt, parse, PROMPT
-from tools.const import print_module, is_selected, MAX_CANDIDATES_COUNT, DATA_DIR, print_time
+from prompt.question import get_prompt, parse
+from tools.const import print_time
 from tools.const import API_URL, API_KEY, MODEL, VERIFY_SSL
-from tools.utils import save_example, load_examples, load_snippets, get_related, mkdir
 
 MAX_TOKENS = 4096
 TIMEOUT = 600
@@ -122,53 +120,6 @@ def get_candidates(q, snippets):
     return [c for c in dst if 'score' in c], usage
 
 
-@print_module
-def run_all(language: str) -> None:
-    src_dir = f'{DATA_DIR}/res/{language}/related'
-    dst_dir = f'{DATA_DIR}/dst/{language}/api_question'
-    mkdir(dst_dir, True)
-
-    examples = load_examples(src_dir)
-    src = {q['id']: q for q in examples}
-
-    for q in tqdm(examples):
-        related = [r for r in get_related(q) if r['id'] in src]
-        if not related:
-            continue
-
-        print('related:', len(related))
-
-        for state in ['before', 'after']:
-            try:
-                snippets = load_snippets(q['project'], q[state]['commit'])
-                print(state, 'snippets:', len(snippets))
-
-                for r in related:
-                    dst = src[r['id']]
-                    if not is_selected(dst):
-                        continue
-
-                    candidates, _ = get_candidates(dst, snippets)
-                    candidates.sort(key=lambda d: -d['confidence'])
-
-                    candidates = [c for c in candidates if c['score'] > 0.5]
-
-                    q['results'].append({
-                        'id': r['id'],
-                        'state': state,
-                        'method': 'api_question',
-                        'model': MODEL,
-                        'prompt': PROMPT,
-                        'candidates': candidates[:MAX_CANDIDATES_COUNT]
-                    })
-            except ConfigError:
-                raise
-            except Exception as e:
-                print(e)
-                pass
-
-        save_example(dst_dir, q)
-
 @print_time
 def run_one(example, snippets):
     try:
@@ -183,16 +134,3 @@ def run_one(example, snippets):
         print(e)
         return []
 
-
-if __name__ == '__main__':
-    import argparse
-
-    args_parser = argparse.ArgumentParser()
-    args_parser.add_argument(
-        "--language",
-        type=str,
-        default="java"
-    )
-
-    args = args_parser.parse_args()
-    run_all(args.language)

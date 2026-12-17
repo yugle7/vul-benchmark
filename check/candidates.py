@@ -22,7 +22,7 @@ from validate import main as validate
 
 CACHE = f'{DATA_DIR}/cache/eval'
 VECTORS = f'{CACHE}/embeddings.npz'
-FINDINGS = f'{CACHE}/semgrep.json'
+FINDINGS = f'{CACHE}/rules.json'
 
 answers = DiskCache(f'{CACHE}/question')
 vectors, findings, asked, examples = {}, {}, [], {}
@@ -32,18 +32,19 @@ def sha(text):
     return hashlib.sha1(text.encode()).hexdigest()
 
 
-def get_embeddings(texts, get=embedder.get_embeddings):
+def get_embeddings(texts, get=embedder.get):
     new = [t for t in dict.fromkeys(texts) if sha(t) not in vectors]
     if new:
         vectors.update(zip(map(sha, new), get(new)))
     return np.array([vectors[sha(t)] for t in texts]) if texts else get(texts)
 
 
-def run_rules(name, keys, project, commit, run=rules.run_one):
-    key = f'{name}/{project}/{commit}'
-    if key not in findings:
-        findings[key] = run(name, keys, project, commit)
-    return findings[key]
+def scan(roots, run=rules.scan):
+    new = [root for root in roots if root not in findings]
+    if new:
+        found = run(new)
+        findings.update({root: found.get(root, []) for root in new})
+    return {root: findings[root] for root in roots}
 
 
 async def get_answers(prompts, get=api_question.get):
@@ -113,7 +114,7 @@ def run_all(language):
     pairs = get_pairs()
     n, groups = Counter(), Counter()
     try:
-        with patch.object(embedder, 'get_embeddings', get_embeddings), patch.object(rules, 'run_one', run_rules), \
+        with patch.object(embedder, 'get', get_embeddings), patch.object(rules, 'scan', scan), \
                 patch.object(api_question, 'get', get_answers), patch.object(api_question, 'run_one', question):
             for q in {q['id']: q for q, _ in pairs}.values():
                 for state in ['before', 'after']:

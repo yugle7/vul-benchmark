@@ -25,30 +25,16 @@
 
 | Метод          | Как ищет                                                                     |
 |----------------|------------------------------------------------------------------------------|
-| `classify`     | CodeBERT-классификатор                                                       |
+| `str_pattern`  | регулярные выражения по коду функций                                         |
+| `ast_pattern`  | регулярные выражения по AST                                                  |
+| `snippet`      | эмбеддинги и семантическая близость к уязвимому коду                         |
+| `rules`        | Semgrep (`data/rules/tbank`, `data/rules/community`), находки с тем же CWE   |
 | `question`     | локальная LLM (vLLM), отвечает `VULNERABLE` / `NOT_VULNERABLE` / `UNCERTAIN` |
 | `api_question` | то же через внешний API                                                      |
-| `str_pattern`  | регулярные выражения по коду функций                                         |
-| `ast_pattern`  | регулярные выражения по AST (Java)                                           |
-| `similarity`   | эмбеддинги UniXcoder и семантическая близость                                |
-| `rules`        | Semgrep с набором правил `data/rules/tbank`                                  |
 
-В `apply/main.py` запускаются `ast_pattern`, `str_pattern`, `similarity`, `classify` и `question`; `rules` и `api_question` — отдельно. Каждый метод пишет свой каталог; результаты автоматически не объединяются.
+`apply.run_one` объединяет кандидатов `ast_pattern`, `str_pattern`, `snippet` и `rules` и проверяет их через `api_question`.
 
-`run_all` сохраняет результат каждого примера в поле `results`:
-
-```json
-{
-  "results": [
-    {
-      "id": "идентификатор уязвимости или проекта",
-      "state": "before|after",
-      "method": "str_pattern",
-      "candidates": []
-    }
-  ]
-}
-```
+`apply.run_all` проходит по парам из `res/{language}/related`: `ast_pattern`, `str_pattern`, `snippet` и `rules` пишут `results.csv` в свои каталоги (`r,q,project,commit,state,key,confidence`), затем `question` проверяет объединённых кандидатов локальной LLM и пишет `res/{language}/related/results.csv` (`r,q,project,commit,state,key,methods,confidence`, где `methods` — методы, нашедшие функцию).
 
 ## Данные
 
@@ -133,7 +119,7 @@ results = apply.run_one(example, project, commit)
 - для `question` — запущенный `vllm_server.py`;
 - если проект уже есть в `$DATA_DIR/git/src/{project}/{commit}`, скачивание пропускается; функции при необходимости извлекаются автоматически.
 
-`apply.run_one` возвращает список результатов методов: `ast_pattern`, `str_pattern`, `snippet`, `rules` (tbank и community), `classify`, `question`.
+`apply.run_one` возвращает кандидатов, которых подтвердил `api_question`.
 
 Тесты:
 

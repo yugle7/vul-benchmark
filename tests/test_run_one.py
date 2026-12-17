@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import main
 from analyze import ast_pattern, fixed, snippet, str_pattern
 from apply import main as apply
-from apply import question as apply_question
+from apply import api_question
 from apply import rules as apply_rules
 from prepare import context
 from tools.const import DATA_DIR
@@ -160,13 +160,12 @@ class RealProjectTest(unittest.TestCase):
             cls.place = json.load(file)
 
     def test_apply_run_one(self):
-        def fake_scan(roots, candidates, rules, timeout=300):
-            for root in roots:
-                candidates[root].append({
-                    'path': self.place['path'],
-                    'lines': [self.place['start'] + 1],  # semgrep lines are 1-based, place rows 0-based
-                    'confidence': 'HIGH',
-                })
+        def fake_scan(roots):
+            return {root: [{
+                'path': self.place['path'],
+                'lines': [self.place['start'] + 1],  # semgrep lines are 1-based, place rows 0-based
+                'cwe_ids': ['CWE-89'],
+            }] for root in roots}
 
         async def fake_get(prompts):
             return [
@@ -184,14 +183,14 @@ class RealProjectTest(unittest.TestCase):
             'details': 'SQL injection',
             'summary': 'SQL injection',
             'cve_ids': [],
-            'cwe_ids': [],
+            'cwe_ids': ['CWE-89'],
             'str_patterns': [{'pattern': r'public\s+class\s+\w+', 'flags': [], 'confidence': 10}],
             'ast_patterns': [{'pattern': '.*', 'confidence': 10}],
             'snippets': [{'vulnerable_snippet': 'public class Example {}'}],
         }
 
         with patch.object(apply_rules, 'scan', side_effect=fake_scan) as scan, \
-             patch.object(apply_question, 'get', side_effect=fake_get) as llm:
+             patch.object(api_question, 'get', side_effect=fake_get) as llm:
             output = io.StringIO()
             with redirect_stdout(output):
                 context.upload(self.project, self.commit, example['language'])
@@ -201,13 +200,13 @@ class RealProjectTest(unittest.TestCase):
 
         self.assertTrue(results)
         self.assertTrue(all(candidate['key'] in self.snippets for candidate in results))
-        self.assertEqual(scan.call_count, 2)
+        self.assertEqual(scan.call_count, 1)
         self.assertEqual(llm.call_count, 1)
 
         self.assertIn('apply.ast_pattern.run_one:', text)
         self.assertIn('apply.str_pattern.run_one:', text)
         self.assertIn('apply.snippet.run_one:', text)
-        self.assertEqual(text.count('apply.rules.run_one:'), 2)
+        self.assertEqual(text.count('apply.rules.run_one:'), 1)
         self.assertIn("'prompt_tokens':", text)
         self.assertIn("'completion_tokens':", text)
 

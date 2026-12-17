@@ -57,27 +57,26 @@ class ApplyTest(unittest.TestCase):
         vulnerable, fixed, specific, _ = CASES['python']
         cwe = next(iter(CWES))
 
-        target = {'id': 'T', 'project': 'o/r', 'cwe_ids': [cwe], 'results': [],
+        target = {'id': 'T', 'project': 'o/r', 'cwe_ids': [cwe],
                   'related': [{'id': 'R', 'similarity': 9, 'confidence': 9}],
                   'before': {'commit': 'b'}, 'after': {'commit': 'a'}}
         related = {'id': 'R', 'cwe_ids': [cwe], 'related': [], 'ast_patterns': [{'pattern': specific, 'confidence': 9}]}
         code = {'b': {1: vulnerable, 2: fixed}, 'a': {3: fixed}}
 
         with tempfile.TemporaryDirectory() as data, patch('builtins.print'):
-            src = Path(data, 'res', 'python', 'related')
-            src.mkdir(parents=True)
-            for q in (target, related):
-                (src / f"{q['id']}.json").write_text(json.dumps(q))
+            for folder, examples in (('related', (target, related)), ('ast_patterns', (related,))):
+                src = Path(data, 'res', 'python', folder)
+                src.mkdir(parents=True)
+                for q in examples:
+                    (src / f"{q['id']}.json").write_text(json.dumps(q))
 
             with patch.object(apply_ast, 'DATA_DIR', data), \
                     patch.object(apply_ast, 'load_snippets', side_effect=lambda project, commit: code[commit]):
                 apply_ast.run_all('python')
 
-            saved = json.loads(Path(data, 'dst', 'python', 'ast_pattern', 'T.json').read_text())
+            rows = Path(data, 'res', 'python', 'ast_patterns', 'results.csv').read_text().split()
 
-        found = {r['state']: [c['key'] for c in r['candidates']] for r in saved['results']}
-        self.assertEqual({'before': [1], 'after': []}, found)  # only the vulnerable function
-
+        self.assertEqual(['R,T,o/r,b,before,1,9'], rows)  # only the vulnerable function
 
 if __name__ == '__main__':
     unittest.main()

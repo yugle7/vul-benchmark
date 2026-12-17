@@ -4,7 +4,7 @@ from tqdm import tqdm
 
 from tools.ast import get_S
 from tools.const import is_selected, print_module, DATA_DIR, print_time
-from tools.utils import load_examples, save_example, load_snippets, get_related, mkdir
+from tools.utils import load_examples, load_snippets, get_related
 
 
 def get_pattern(q):
@@ -12,7 +12,7 @@ def get_pattern(q):
     return re.compile(rf'{pattern}')
 
 
-def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
+def get_candidates(snippets: dict, patterns: list[dict]):
     for p in sorted(patterns, key=lambda d: -d['confidence']):
         try:
             pattern = get_pattern(p)
@@ -39,13 +39,13 @@ def get_candidates(snippets: dict, patterns: list[dict]) -> list[dict]:
 def run_all(language):
     src_dir = f'{DATA_DIR}/res/{language}/ast_patterns'
 
-    examples = load_examples(src_dir)
+    examples = load_examples(f'{DATA_DIR}/res/{language}/related')
+    src = {q['id']: q for q in load_examples(src_dir)}
     S = get_S(language)
 
-    src = {q['id']: q for q in examples}
     with open(f'{src_dir}/results.csv', 'w') as f:
         for q in tqdm(examples):
-            related = [r for r in get_related(q) if r['id'] in src]
+            related = [src[r['id']] for r in get_related(q) if r['id'] in src and is_selected(src[r['id']])]
             if not related:
                 continue
 
@@ -54,14 +54,7 @@ def run_all(language):
                 snippets = {k: S(v) for k, v in snippets.items()}
 
                 for r in related:
-                    dst = src[r['id']]
-                    if not is_selected(dst):
-                        continue
-
-                    patterns = [p for p in dst['ast_patterns'] if not p.get('error')]
-                    if not patterns:
-                        continue
-
+                    patterns = [p for p in r['ast_patterns'] if not p.get('error')]
                     for c in get_candidates(snippets, patterns):
                         f.write(','.join(map(str, (
                             r['id'], q['id'], q['project'], q[state]['commit'], state, c['key'], c['confidence']

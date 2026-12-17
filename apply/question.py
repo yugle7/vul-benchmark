@@ -1,11 +1,13 @@
 import asyncio
+from collections import defaultdict
+
 import aiohttp
 from tqdm import tqdm
 
-from prompt.question import get_prompt, parse, PROMPT
-from vllm_server import HOST, PORT, MODEL_PATH, MODEL
-from tools.const import print_module, is_selected, DATA_DIR, MAX_CANDIDATES_COUNT
-from tools.utils import save_example, load_examples, load_snippets, get_related, mkdir
+from prompt.question import get_prompt, parse
+from vllm_server import HOST, PORT, MODEL_PATH
+from tools.const import print_module, DATA_DIR
+from tools.utils import load_examples, load_snippets
 
 LOCAL_VLLM_URL = f"http://{HOST}:{PORT}/v1/chat/completions"
 NUM_REQUESTS = 128
@@ -44,6 +46,7 @@ async def get(prompts):
 
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
+METHODS = ['ast_patterns', 'str_patterns', 'snippets', 'rules']
 
 
 def get_candidates(q, snippets):
@@ -67,50 +70,34 @@ def get_candidates(q, snippets):
 @print_module
 def run_all(language: str) -> None:
     src_dir = f'{DATA_DIR}/res/{language}/related'
+    src = {q['id']: q for q in load_examples(src_dir)}
 
-    examples = load_examples(src_dir)
-    src = {q['id']: q for q in examples}
-
-    tasks = []
-    for q in tqdm(examples):
-        related = [r for r in get_related(q) if r['id'] in src]
-        if not related:
-            continue
-
-        for state in ['before', 'after']:
-            for r in related:
-                dst = src[r['id']]
-                if not is_selected(dst):
-                    continue
-
-                tasks.append((r['id'], q['id'], q['project'], q[state]['commit'], state))
-
-    candidates = {}
-    for method in ['ast_patterns', 'str_patterns', 'snippets']:
+    candidates = defaultdict(lambda: defaultdict(set))
+    for method in METHODS:
         with open(f'{DATA_DIR}/res/{language}/{method}/results.csv') as f:
             for line in f:
-                r, q, project, commit, state, key, confidence = line.split()
-                confidence = float(confidence)
-                if confidence <= 0:
-                    continue
+                r, q, project, commit, state, key, confidence = line.strip().split(',')
+                if float(confidence) > 0:
+                    k = (r, q, project, commit, state)
+                    key = int(key)
+                    confidence = float(confidence)
+                    c = candidates.get(k)
+                    if not c:
+                        candidates[k] = {key: confidence}
+                    elif key in c:
+                        if c[key] < confidence:
+                            c[key] = confidence
+                    else:
+                        c[key] = confidence
 
-                k = (r, q, project, commit, state)
-                if k not in candidates:
-                    candidates[k] = {}
-
-                c = candidates[k]
-                c[key] = max(c.get(k, 0), float(confidence))
-
-    with open(f'{DATA_DIR}/res/{language}/related/results.csv') as f:
-        for k, confidences in candidates.items():
-            r, q, project, commit, state = k
-
+    with open(f'{src_dir}/results.csv', 'w') as f:
+        for (r, q, project, commit, state), confidences in tqdm(candidates.items()):
             snippets = load_snippets(project, commit)
-            snippets = {key: snippets[key] for key in confidences}
-            for c in get_candidates(src[q], snippets)[0]:
+            for c in get_candidates(src[r], {key: snippets[key] for key in confidences})[0]:
                 key = c['key']
-                confidence = confidences[key]
-                f.write(','.join([r, q, project, commit, state, key, confidence, c['confidence']]) + '\n')
+                f.write(','.join(map(str, (
+                    r, q, project, commit, state, key, confidences[key], c['confidence']
+                ))) + '\n')
 
 
 def run_one(example, snippets):
