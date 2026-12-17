@@ -15,7 +15,6 @@ from validate import main as validate
 
 METHODS = ['ast_patterns', 'str_patterns', 'snippets', 'rules/tbank', 'rules/community']
 COLUMNS = ['functions'] + METHODS + ['preliminary_candidates', 'candidates', 'time', 'prompt_tokens', 'completion_tokens']
-MIN_CONFIDENCE = 0.5
 
 analyzed = set()
 
@@ -40,9 +39,6 @@ def save(path, rows):
 
 
 def run_one(row, examples):
-    if float(row['confidence']) < MIN_CONFIDENCE:
-        return
-
     start = time.time()
     USAGE.clear()
 

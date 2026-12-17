@@ -47,8 +47,11 @@ def get_keys(project, commit):
         if '.' in key:
             continue
         with open(f'{src}/{key}/place.json') as f:
-            p = json.load(f)
-            dst[p['path']].append((int(key), p['start'], p['end']))
+            try:
+                p = json.load(f)
+                dst[p['path']].append((int(key), p['start'], p['end']))
+            except Exception as e:
+                print(e)
     return dst
 
 
