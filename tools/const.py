@@ -76,6 +76,8 @@ def get_cwes():
 # CWES = get_cwes()
 CWES = {'CWE-22'}
 
+CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 def is_selected(q: dict) -> bool:
     return any(cwe_id in CWES for cwe_id in q['cwe_ids'])

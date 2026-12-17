@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyze import main as analyze
 from apply import api_question, ast_pattern, rules, snippet, str_pattern
 from prepare.context import upload
-from tools.const import DATA_DIR
+from tools.const import DATA_DIR, CODE_DIR
 from tools.utils import load_examples, load_snippets
 from validate import main as validate
 
@@ -30,8 +30,8 @@ def get_patterns(r):
     validate.run_one(r)
 
 
-def save(path, rows):
-    with open(path, 'w', newline='') as f:
+def save(rows):
+    with open(f'{CODE_DIR}/data/dst.csv', 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -41,8 +41,8 @@ def run_one(row, examples):
     if float(row['confidence']) < MIN_CONFIDENCE:
         return
 
-    r = examples[row['r_id']]
-    q = examples[row['q_id']]
+    r = examples[row['example_id']]
+    q = examples[row['id']]
     project = q['project']
     commit = q[row['state']]['commit']
     print(f'{r["id"]} -> {q["id"]}')
@@ -74,8 +74,8 @@ def run_one(row, examples):
     row['candidates'] = len(candidates)
 
 
-def run_all(path, language):
-    with open(path) as f:
+def run_all(language):
+    with open(f'{CODE_DIR}/data/src.csv') as f:
         rows = list(csv.DictReader(f))
 
     for row in rows:
@@ -86,7 +86,7 @@ def run_all(path, language):
     for row in rows:
         if not row['functions']:
             run_one(row, examples)
-            save(path, rows)
+            save(rows)
 
 
 if __name__ == '__main__':
@@ -94,13 +94,11 @@ if __name__ == '__main__':
 
     args = argparse.ArgumentParser()
 
-    args.add_argument("path")
-
     args.add_argument(
         "--language",
         type=str,
-        default="python"
+        default="java"
     )
 
     args = args.parse_args()
-    run_all(args.path, args.language)
+    run_all(args.language)

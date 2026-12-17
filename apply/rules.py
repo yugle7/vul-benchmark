@@ -6,10 +6,10 @@ from collections import defaultdict
 
 from tqdm import tqdm
 
-from tools.const import print_module, print_time, is_selected, DATA_DIR
+from tools.const import print_module, print_time, is_selected, DATA_DIR, CODE_DIR
 from tools.utils import load_examples, get_related
 
-RULES_DIR = f'{os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}/data/rules'
+RULES_DIR = f'{CODE_DIR}/data/rules'
 TIMEOUT = 300
 BATCH_SIZE = 16
 
