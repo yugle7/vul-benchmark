@@ -1,4 +1,4 @@
-from apply import str_pattern, ast_pattern, snippet, classify, question, rules, api_question
+from apply import str_pattern, ast_pattern, snippet, question, rules, api_question
 from apply.rules import get_keys
 from tools.utils import load_snippets
 
@@ -8,8 +8,7 @@ def run_all(language):
     str_pattern.run_all(language)
     snippet.run_all(language)
 
-    classify.run_all(language)
-    # question.run_all(language)
+    question.run_all(language)
 
 
 def run_one(example, project, commit):

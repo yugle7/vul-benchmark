@@ -229,7 +229,7 @@ embedder = SnippetEmbedder()
 
 @print_module
 def run_all(language):
-    src_dir = f'{DATA_DIR}/res/{language}/related'
+    src_dir = f'{DATA_DIR}/res/{language}/snippets'
 
     examples = load_examples(src_dir)
     src = {q['id']: q for q in examples}
@@ -250,12 +250,13 @@ def run_all(language):
                         continue
 
                     generated = [s['vulnerable_snippet'] for s in dst['snippets'] if not s.get('error')]
-                    if not generated:
+                    vulnerable_snippets = generated + get_snippets(dst, 'before')
+                    if not vulnerable_snippets:
                         continue
 
-                    for c in embedder.run(snippets):
+                    for c in embedder.run(vulnerable_snippets):
                         f.write(','.join(map(str, (
-                            q['id'], r['id'], state, c['key'], c['confidence']
+                            r['id'], q['id'], q['project'], q[state]['commit'], state, c['key'], c['similarity']
                         ))) + '\n')
 
 
@@ -264,16 +265,14 @@ def run_all(language):
 def run_one(example, snippets):
     if not snippets:
         return []
-    generated = [s['vulnerable_snippet'] for s in example.get('snippets', []) if not s.get('error')]
-    real = get_snippets(example, 'before')  # the example's own vulnerable functions
 
-    vulnerable_snippets = generated + real
+    generated = [s['vulnerable_snippet'] for s in example.get('snippets', []) if not s.get('error')]
+    vulnerable_snippets = generated + get_snippets(example, 'before')
     if not vulnerable_snippets:
         return []
 
     embedder.set_embeddings(snippets)
-    # each list gets its own top: one shared top finds fewer
-    candidates = [c for snippets in vulnerable_snippets if snippets for c in embedder.run(snippets)]
+    candidates = list(embedder.run(vulnerable_snippets))
     print('snippet candidates:', len(candidates))
     return [c['key'] for c in candidates]
 
@@ -286,7 +285,7 @@ if __name__ == '__main__':
     args.add_argument(
         "--language",
         type=str,
-        default="java"
+        default="python"
     )
 
     args = args.parse_args()

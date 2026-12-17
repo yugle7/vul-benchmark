@@ -67,40 +67,50 @@ def get_candidates(q, snippets):
 @print_module
 def run_all(language: str) -> None:
     src_dir = f'{DATA_DIR}/res/{language}/related'
-    dst_dir = f'{DATA_DIR}/dst/{language}/question'
-    mkdir(dst_dir, True)
 
     examples = load_examples(src_dir)
     src = {q['id']: q for q in examples}
 
+    tasks = []
     for q in tqdm(examples):
         related = [r for r in get_related(q) if r['id'] in src]
         if not related:
             continue
 
-        print('related:', len(related))
-
         for state in ['before', 'after']:
-            snippets = load_snippets(q['project'], q[state]['commit'])
-            print(state, 'snippets:', len(snippets))
-
             for r in related:
                 dst = src[r['id']]
                 if not is_selected(dst):
                     continue
 
-                candidates, usage = get_candidates(dst, snippets)
+                tasks.append((r['id'], q['id'], q['project'], q[state]['commit'], state))
 
-                q['results'].append({
-                    'id': r['id'],
-                    'state': state,
-                    'method': 'question',
-                    'model': MODEL,
-                    'prompt': PROMPT,
-                    'candidates': candidates[:MAX_CANDIDATES_COUNT]
-                })
+    candidates = {}
+    for method in ['ast_patterns', 'str_patterns', 'snippets']:
+        with open(f'{DATA_DIR}/res/{language}/{method}/results.csv') as f:
+            for line in f:
+                r, q, project, commit, state, key, confidence = line.split()
+                confidence = float(confidence)
+                if confidence <= 0:
+                    continue
 
-            save_example(dst_dir, q)
+                k = (r, q, project, commit, state)
+                if k not in candidates:
+                    candidates[k] = {}
+
+                c = candidates[k]
+                c[key] = max(c.get(k, 0), float(confidence))
+
+    with open(f'{DATA_DIR}/res/{language}/related/results.csv') as f:
+        for k, confidences in candidates.items():
+            r, q, project, commit, state = k
+
+            snippets = load_snippets(project, commit)
+            snippets = {key: snippets[key] for key in confidences}
+            for c in get_candidates(src[q], snippets)[0]:
+                key = c['key']
+                confidence = confidences[key]
+                f.write(','.join([r, q, project, commit, state, key, confidence, c['confidence']]) + '\n')
 
 
 def run_one(example, snippets):

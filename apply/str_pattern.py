@@ -81,7 +81,7 @@ def run_all(language):
 
                     for c in get_candidates(snippets, patterns):
                         f.write(','.join(map(str, (
-                            q['id'], r['id'], state, c['key'], c['confidence']
+                            r['id'], q['id'], q['project'], q[state]['commit'], state, c['key'], c['confidence']
                         ))) + '\n')
 
 
