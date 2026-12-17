@@ -1,6 +1,7 @@
 import csv
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -8,12 +9,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analyze import main as analyze
 from apply import api_question, ast_pattern, rules, snippet, str_pattern
 from prepare.context import upload
-from tools.const import DATA_DIR, CODE_DIR
+from tools.const import DATA_DIR, CODE_DIR, USAGE
 from tools.utils import load_examples, load_snippets
 from validate import main as validate
 
 METHODS = ['ast_patterns', 'str_patterns', 'snippets', 'rules/tbank', 'rules/community']
-COLUMNS = ['functions'] + METHODS + ['preliminary_candidates', 'candidates']
+COLUMNS = ['functions'] + METHODS + ['preliminary_candidates', 'candidates', 'time', 'prompt_tokens', 'completion_tokens']
 MIN_CONFIDENCE = 0.5
 
 analyzed = set()
@@ -41,6 +42,9 @@ def save(path, rows):
 def run_one(row, examples):
     if float(row['confidence']) < MIN_CONFIDENCE:
         return
+
+    start = time.time()
+    USAGE.clear()
 
     r = examples[row['example_id']]
     q = examples[row['id']]
@@ -73,6 +77,10 @@ def run_one(row, examples):
     preliminary_snippets = {key: snippets[key] for key in keys}
     candidates = api_question.run_one(r, preliminary_snippets)
     row['candidates'] = len(candidates)
+
+    row['time'] = round(time.time() - start, 1)
+    row['prompt_tokens'] = USAGE['prompt_tokens']
+    row['completion_tokens'] = USAGE['completion_tokens']
 
 
 def run_all(language):

@@ -2,6 +2,7 @@ import os
 import time
 
 from dotenv import load_dotenv
+from collections import Counter
 from functools import wraps
 
 load_dotenv()
@@ -77,6 +78,7 @@ def get_cwes():
 CWES = {'CWE-22'}
 
 CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+USAGE = Counter()
 
 
 def is_selected(q: dict) -> bool:

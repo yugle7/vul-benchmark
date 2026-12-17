@@ -4,7 +4,7 @@ import random
 
 from prompt.question import get_prompt, parse
 from tools.const import print_time
-from tools.const import API_URL, API_KEY, MODEL, VERIFY_SSL
+from tools.const import API_URL, API_KEY, MODEL, VERIFY_SSL, USAGE
 
 MAX_TOKENS = 4096
 TIMEOUT = 600
@@ -109,6 +109,7 @@ def get_candidates(q, snippets):
     for i, result, item_usage in gathered_results:
         for name in usage:
             usage[name] += item_usage.get(name) or 0
+            USAGE[name] += item_usage.get(name) or 0
 
         parsed = parse(result)
         if parsed['confidence'] > MIN_CONFIDENCE and parsed['score'] > MIN_SCORE:

@@ -9,7 +9,7 @@ import requests
 import json
 
 from prompt.cache import DiskCache, cache_key
-from tools.const import API_KEY, API_URL, MODEL
+from tools.const import API_KEY, API_URL, MODEL, USAGE
 from tools.utils import safe, get_device
 
 from dotenv import load_dotenv
@@ -365,6 +365,10 @@ class JsonApi:
                     text = choice['message']['content']
                 except (ValueError, KeyError, IndexError, TypeError):
                     raise LLMError(f'unexpected response: {response.text[:200]}')
+
+                usage = body.get('usage') or {}
+                USAGE['prompt_tokens'] += usage.get('prompt_tokens') or 0
+                USAGE['completion_tokens'] += usage.get('completion_tokens') or 0
 
                 res = parse_json(text) if isinstance(text, str) else None
                 if isinstance(res, dict) and res:
