@@ -4,24 +4,30 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from analyze import main as analyze
 from apply import api_question, ast_pattern, rules, snippet, str_pattern
 from prepare.context import upload
 from tools.const import DATA_DIR
 from tools.utils import load_examples, load_snippets
+from validate import main as validate
 
 METHODS = ['ast_patterns', 'str_patterns', 'snippets', 'rules/tbank', 'rules/community']
 COLUMNS = ['functions'] + METHODS + ['preliminary_candidates', 'candidates']
 MIN_CONFIDENCE = 0.5
 
+analyzed = set()
+
 
 def load(language):
-    examples = {q['id']: q for q in load_examples(f'{DATA_DIR}/res/{language}/related')}
+    return {q['id']: q for q in load_examples(f'{DATA_DIR}/res/{language}/related')}
 
-    for method in METHODS:
-        for q in load_examples(f'{DATA_DIR}/res/{language}/{method}'):
-            examples[q['id']][method] = q[method]
 
-    return examples
+def get_patterns(r):
+    for state in ['before', 'after']:
+        upload(r['project'], r[state]['commit'], r['language'])
+
+    analyze.run_one(r)
+    validate.run_one(r)
 
 
 def save(path, rows):
@@ -40,6 +46,10 @@ def run_one(row, examples):
     project = q['project']
     commit = q[row['state']]['commit']
     print(f'{r["id"]} -> {q["id"]}')
+
+    if r['id'] not in analyzed:
+        get_patterns(r)
+        analyzed.add(r['id'])
 
     upload(project, commit, q['language'])
     snippets = load_snippets(project, commit)
