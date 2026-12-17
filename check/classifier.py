@@ -39,7 +39,6 @@ def save(path, rows):
 
 
 def run_one(row, examples):
-    start = time.time()
     USAGE.clear()
 
     r = examples[row['example_id']]
@@ -52,6 +51,7 @@ def run_one(row, examples):
         get_patterns(r)
         analyzed.add(r['id'])
 
+    start = time.time()
     upload(project, commit, q['language'])
     snippets = load_snippets(project, commit)
     row['functions'] = len(snippets)
