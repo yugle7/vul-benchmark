@@ -9,27 +9,27 @@ load_dotenv()
 MAX_FILES_COUNT = 200
 MAX_CANDIDATES_COUNT = 10
 
-# VERIFY_SSL = False
-# API_URL = 'https://llm-proxy.t-tech.team/v1'
-# API_KEY = os.getenv('TGPT_API_KEY')
-# MODEL = 'tgpt/text.reasoning.sota'
-# DATA_DIR = '/data'
-# LLM_PROVIDER = 'tgpt'
-# EMBED_DIR = '/embed'
-# EMBED_ATTN = 'eager'
-# EMBED_DTYPE = 'bfloat16'
-# EMBED_BATCH_SIZE = 32
+VERIFY_SSL = False
+API_URL = 'https://llm-proxy.t-tech.team/v1'
+API_KEY = os.getenv('TGPT_API_KEY')
+MODEL = 'tgpt/text.reasoning.sota'
+DATA_DIR = '/data'
+LLM_PROVIDER = 'tgpt'
+EMBED_DIR = '/embed'
+EMBED_ATTN = 'eager'
+EMBED_DTYPE = 'bfloat16'
+EMBED_BATCH_SIZE = 32
 
-VERIFY_SSL = True
-API_URL = 'https://openrouter.ai/api/v1'
-API_KEY = os.getenv('OPENROUTER_API_KEY')
-MODEL = 'anthropic/claude-haiku-5.5'
-DATA_DIR = '/Users/gleb/data'
-LLM_PROVIDER = 'openrouter'
-EMBED_DIR = '/Users/gleb/data/embed'
-EMBED_ATTN = 'sdpa'
-EMBED_DTYPE = 'float16'
-EMBED_BATCH_SIZE = 8
+# VERIFY_SSL = True
+# API_URL = 'https://openrouter.ai/api/v1'
+# API_KEY = os.getenv('OPENROUTER_API_KEY')
+# MODEL = 'anthropic/claude-haiku-5.5'
+# DATA_DIR = '/Users/gleb/data'
+# LLM_PROVIDER = 'openrouter'
+# EMBED_DIR = '/Users/gleb/data/embed'
+# EMBED_ATTN = 'sdpa'
+# EMBED_DTYPE = 'float16'
+# EMBED_BATCH_SIZE = 8
 
 # Updates whose before and after files are both test code are not sent to the LLM in analyze.fixed.
 SKIP_TEST_UPDATES = True
