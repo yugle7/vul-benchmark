@@ -1,4 +1,5 @@
 import csv
+import os
 import sys
 from pathlib import Path
 
@@ -30,8 +31,8 @@ def get_patterns(r):
     validate.run_one(r)
 
 
-def save(rows):
-    with open(f'{CODE_DIR}/data/dst.csv', 'w', newline='') as f:
+def save(path, rows):
+    with open(path, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -75,7 +76,10 @@ def run_one(row, examples):
 
 
 def run_all(language):
-    with open(f'{CODE_DIR}/data/src.csv') as f:
+    src = f'{CODE_DIR}/data/{language}/src.csv'
+    dst = f'{CODE_DIR}/data/{language}/dst.csv'
+
+    with open(src) as f:
         rows = list(csv.DictReader(f))
 
     for row in rows:
@@ -86,7 +90,7 @@ def run_all(language):
     for row in rows:
         if not row['functions']:
             run_one(row, examples)
-            save(rows)
+            save(dst, rows)
 
 
 if __name__ == '__main__':
