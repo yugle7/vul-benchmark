@@ -56,6 +56,14 @@ class Model:
     def from_pretrained(cls, *args, **kwargs): return cls()
 
 
+def encode_batch(self, texts):
+    vectors = []
+    for t in texts:
+        rng = np.random.default_rng(zlib.crc32(t.encode()))
+        vectors.append(rng.normal(size=16))
+    return np.array(vectors)
+
+
 async def answer(prompts):
     return [(i, 'DECISION: VULNERABLE\nCONFIDENCE: 9\nREASON: test', {'prompt_tokens': 10, 'completion_tokens': 2})
             for i in range(len(prompts))]
@@ -71,11 +79,18 @@ def start_mock():
     prepare('r', 'b', VULNERABLE)
     prepare('r', 'a', FIXED)
 
-    exists = lambda path, real=os.path.exists: path == tools.const.EMBED_DIR or real(path)
-    with patch('transformers.AutoModel', Model), patch('transformers.AutoTokenizer', Model), patch('os.path.exists', exists):
-        from apply import snippet as apply_snippet
-    apply_snippet.SnippetEmbedder.encode_batch = lambda self, texts: np.array(
-        [np.random.default_rng(zlib.crc32(t.encode())).normal(size=16) for t in texts])
+    real_exists = os.path.exists
+
+    def exists(path):
+        return path == tools.const.EMBED_DIR or real_exists(path)
+
+    patch('transformers.AutoModel', Model).start()
+    patch('transformers.AutoTokenizer', Model).start()
+    patch('os.path.exists', exists).start()
+    from apply import snippet as apply_snippet
+    patch.stopall()
+
+    apply_snippet.SnippetEmbedder.encode_batch = encode_batch
 
     from analyze import ast_pattern, fixed, snippet, str_pattern
     from apply import api_question, rules

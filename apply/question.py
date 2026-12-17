@@ -46,7 +46,7 @@ async def get(prompts):
 
 MIN_CONFIDENCE = 5
 MIN_SCORE = 0.5
-METHODS = ['ast_patterns', 'str_patterns', 'snippets', 'rules']
+METHODS = ['ast_patterns', 'str_patterns', 'snippets', 'rules/tbank', 'rules/community']
 
 
 def get_candidates(q, snippets):

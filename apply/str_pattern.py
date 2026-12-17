@@ -62,7 +62,10 @@ def run_all(language):
 
     with open(f'{src_dir}/results.csv', 'w') as f:
         for q in tqdm(examples):
-            related = [src[r['id']] for r in get_related(q) if r['id'] in src and is_selected(src[r['id']])]
+            related = []
+            for r in get_related(q):
+                if r['id'] in src and is_selected(src[r['id']]):
+                    related.append(src[r['id']])
             if not related:
                 continue
 

@@ -34,11 +34,11 @@ class RulesLinesTest(unittest.TestCase):
                 json.dump({'path': 'a.py', 'start': start, 'end': end}, f)
 
     def scan(self, lines, cwe_ids=('CWE-78',)):
-        def fake_scan(roots):
+        def fake_scan(roots, name):
             return {roots[0]: [{'path': 'a.py', 'lines': lines, 'cwe_ids': list(cwe_ids)}]}
 
         with patch.object(rules, 'scan', fake_scan):
-            return sorted(rules.run_one({'cwe_ids': ['CWE-78']}, 'o/p', 'c'))
+            return sorted(rules.run_one({'cwe_ids': ['CWE-78']}, 'o/p', 'c', 'tbank'))
 
     def test_a_finding_on_the_last_line_belongs_to_the_function(self):
         self.assertEqual([1], self.scan([5]))

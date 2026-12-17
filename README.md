@@ -28,13 +28,13 @@
 | `str_pattern`  | регулярные выражения по коду функций                                         |
 | `ast_pattern`  | регулярные выражения по AST                                                  |
 | `snippet`      | эмбеддинги и семантическая близость к уязвимому коду                         |
-| `rules`        | Semgrep (`data/rules/tbank`, `data/rules/community`), находки с тем же CWE   |
+| `rules`        | Semgrep отдельно по `tbank` и `community`, находки с тем же CWE              |
 | `question`     | локальная LLM (vLLM), отвечает `VULNERABLE` / `NOT_VULNERABLE` / `UNCERTAIN` |
 | `api_question` | то же через внешний API                                                      |
 
 `apply.run_one` объединяет кандидатов `ast_pattern`, `str_pattern`, `snippet` и `rules` и проверяет их через `api_question`.
 
-`apply.run_all` проходит по парам из `res/{language}/related`: `ast_pattern`, `str_pattern`, `snippet` и `rules` пишут `results.csv` в свои каталоги (`r,q,project,commit,state,key,confidence`), затем `question` проверяет объединённых кандидатов локальной LLM и пишет `res/{language}/related/results.csv` (`r,q,project,commit,state,key,methods,confidence`, где `methods` — методы, нашедшие функцию).
+`apply.run_all` проходит по парам из `res/{language}/related`: `ast_pattern`, `str_pattern`, `snippet` и `rules` (отдельно `rules/tbank` и `rules/community`) пишут `results.csv` в свои каталоги (`r,q,project,commit,state,key,confidence`), затем `question` проверяет объединённых кандидатов локальной LLM и пишет `res/{language}/related/results.csv` (`r,q,project,commit,state,key,confidence,llm_confidence`, где `confidence` — наибольшая уверенность методов, нашедших функцию).
 
 ## Данные
 

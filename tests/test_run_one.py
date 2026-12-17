@@ -160,7 +160,7 @@ class RealProjectTest(unittest.TestCase):
             cls.place = json.load(file)
 
     def test_apply_run_one(self):
-        def fake_scan(roots):
+        def fake_scan(roots, name):
             return {root: [{
                 'path': self.place['path'],
                 'lines': [self.place['start'] + 1],  # semgrep lines are 1-based, place rows 0-based
@@ -200,13 +200,13 @@ class RealProjectTest(unittest.TestCase):
 
         self.assertTrue(results)
         self.assertTrue(all(candidate['key'] in self.snippets for candidate in results))
-        self.assertEqual(scan.call_count, 1)
+        self.assertEqual(scan.call_count, 2)
         self.assertEqual(llm.call_count, 1)
 
         self.assertIn('apply.ast_pattern.run_one:', text)
         self.assertIn('apply.str_pattern.run_one:', text)
         self.assertIn('apply.snippet.run_one:', text)
-        self.assertEqual(text.count('apply.rules.run_one:'), 1)
+        self.assertEqual(text.count('apply.rules.run_one:'), 2)
         self.assertIn("'prompt_tokens':", text)
         self.assertIn("'completion_tokens':", text)
 

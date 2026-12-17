@@ -6,7 +6,8 @@ def run_all(language):
     ast_pattern.run_all(language)
     str_pattern.run_all(language)
     snippet.run_all(language)
-    rules.run_all(language)
+    rules.run_all(language, 'tbank')
+    rules.run_all(language, 'community')
 
     question.run_all(language)
 
@@ -20,7 +21,8 @@ def run_one(example, project, commit):
         ast_pattern.run_one(example, snippets),
         str_pattern.run_one(example, snippets),
         snippet.run_one(example, snippets),
-        rules.run_one(example, project, commit),
+        rules.run_one(example, project, commit, 'tbank'),
+        rules.run_one(example, project, commit, 'community'),
     ]:
         keys.update(candidates)
 

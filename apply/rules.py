@@ -9,16 +9,14 @@ from tqdm import tqdm
 from tools.const import print_module, print_time, is_selected, DATA_DIR
 from tools.utils import load_examples, get_related
 
-RULES = ['tbank', 'community']
 RULES_DIR = f'{os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}/data/rules'
 TIMEOUT = 300
 BATCH_SIZE = 16
 
 
-def scan(roots):
+def scan(roots, rules):
     command = ['semgrep', '--json', '--quiet', '--metrics=off', '--disable-version-check']
-    for rules in RULES:
-        command += ['--config', f'{RULES_DIR}/{rules}']
+    command += ['--config', f'{RULES_DIR}/{rules}']
 
     try:
         res = subprocess.run(command + roots, capture_output=True, text=True, timeout=TIMEOUT * len(roots))
@@ -30,12 +28,14 @@ def scan(roots):
 
     dst = defaultdict(list)
     for r in json.loads(res.stdout)['results']:
-        root = next(root for root in roots if r['path'].startswith(f'{root}/'))
-        dst[root].append({
-            'path': r['path'].removeprefix(f'{root}/'),
-            'lines': list(range(r['start']['line'], r['end']['line'] + 1)),
-            'cwe_ids': sorted(set(re.findall(r'CWE-\d+', str(r['extra'].get('metadata', {}).get('cwe'))))),
-        })
+        cwe = r['extra'].get('metadata', {}).get('cwe')
+        cwe_ids = sorted(set(re.findall(r'CWE-\d+', str(cwe))))
+        lines = list(range(r['start']['line'], r['end']['line'] + 1))
+
+        for root in roots:
+            if r['path'].startswith(f'{root}/'):
+                path = r['path'].removeprefix(f'{root}/')
+                dst[root].append({'path': path, 'lines': lines, 'cwe_ids': cwe_ids})
     return dst
 
 
@@ -53,44 +53,64 @@ def get_keys(project, commit):
 
 
 def get_candidates(findings, keys, cwe_ids):
-    # semgrep lines are 1-based, place.json keeps 0-based tree-sitter rows
-    return {key for c in findings if set(c['cwe_ids']) & set(cwe_ids)
-            for key, start, end in keys[c['path']] if any(start <= l - 1 <= end for l in c['lines'])}
+    dst = set()
+    for c in findings:
+        if not set(c['cwe_ids']) & set(cwe_ids):
+            continue
+
+        for key, start, end in keys[c['path']]:
+            for line in c['lines']:
+                # semgrep lines are 1-based, place.json keeps 0-based tree-sitter rows
+                if start <= line - 1 <= end:
+                    dst.add(key)
+    return dst
 
 
 @print_time
-def run_one(example, project, commit):
+def run_one(example, project, commit, rules):
     root = f'{DATA_DIR}/git/src/{project}/{commit}'
-    candidates = get_candidates(scan([root]).get(root, []), get_keys(project, commit), example['cwe_ids'])
-    print('rules candidates:', len(candidates))
+    findings = scan([root], rules).get(root, [])
+    keys = get_keys(project, commit)
+    candidates = get_candidates(findings, keys, example['cwe_ids'])
+    print(f'{rules} rules candidates:', len(candidates))
     return list(candidates)
 
 
 @print_module
-def run_all(language):
+def run_all(language, rules):
     examples = load_examples(f'{DATA_DIR}/res/{language}/related')
     src = {q['id']: q for q in examples}
-    dst_dir = f'{DATA_DIR}/res/{language}/rules'
+    dst_dir = f'{DATA_DIR}/res/{language}/rules/{rules}'
     os.makedirs(dst_dir, exist_ok=True)
 
-    roots = list(dict.fromkeys(f'{DATA_DIR}/git/src/{q["project"]}/{q[state]["commit"]}'
-                               for q in examples for state in ['before', 'after']))
+    roots = []
+    for q in examples:
+        for state in ['before', 'after']:
+            root = f'{DATA_DIR}/git/src/{q["project"]}/{q[state]["commit"]}'
+            if root not in roots:
+                roots.append(root)
+
     findings = {}
     for i in tqdm(range(0, len(roots), BATCH_SIZE)):
-        findings.update(scan(roots[i: i + BATCH_SIZE]))
+        findings.update(scan(roots[i: i + BATCH_SIZE], rules))
 
     with open(f'{dst_dir}/results.csv', 'w') as f:
         for q in tqdm(examples):
-            related = [src[r['id']] for r in get_related(q) if r['id'] in src and is_selected(src[r['id']])]
+            related = []
+            for r in get_related(q):
+                if r['id'] in src and is_selected(src[r['id']]):
+                    related.append(src[r['id']])
             if not related:
                 continue
 
             for state in ['before', 'after']:
-                project, commit = q['project'], q[state]['commit']
+                project = q['project']
+                commit = q[state]['commit']
                 keys = get_keys(project, commit)
+                found = findings.get(f'{DATA_DIR}/git/src/{project}/{commit}', [])
 
                 for r in related:
-                    for key in get_candidates(findings.get(f'{DATA_DIR}/git/src/{project}/{commit}', []), keys, r['cwe_ids']):
+                    for key in get_candidates(found, keys, r['cwe_ids']):
                         f.write(','.join(map(str, (r['id'], q['id'], project, commit, state, key, 1))) + '\n')
 
 
@@ -105,5 +125,11 @@ if __name__ == '__main__':
         default="java"
     )
 
+    args.add_argument(
+        "--rules",
+        type=str,
+        default="tbank"
+    )
+
     args = args.parse_args()
-    run_all(args.language)
+    run_all(args.language, args.rules)

@@ -22,10 +22,13 @@ from validate import main as validate
 
 CACHE = f'{DATA_DIR}/cache/eval'
 VECTORS = f'{CACHE}/embeddings.npz'
-FINDINGS = f'{CACHE}/rules.json'
+FINDINGS = f'{CACHE}/semgrep_rules.json'
 
 answers = DiskCache(f'{CACHE}/question')
-vectors, findings, asked, examples = {}, {}, [], {}
+vectors = {}
+findings = {}
+asked = []
+examples = {}
 
 
 def sha(text):
@@ -33,29 +36,51 @@ def sha(text):
 
 
 def get_embeddings(texts, get=embedder.get):
-    new = [t for t in dict.fromkeys(texts) if sha(t) not in vectors]
+    if not texts:
+        return get(texts)
+
+    new = {}
+    for t in texts:
+        if sha(t) not in vectors:
+            new[sha(t)] = t
+
     if new:
-        vectors.update(zip(map(sha, new), get(new)))
-    return np.array([vectors[sha(t)] for t in texts]) if texts else get(texts)
+        for key, vector in zip(new, get(list(new.values()))):
+            vectors[key] = vector
+
+    return np.array([vectors[sha(t)] for t in texts])
 
 
-def scan(roots, run=rules.scan):
-    new = [root for root in roots if root not in findings]
+def scan(roots, name, run=rules.scan):
+    cached = findings.setdefault(name, {})
+    new = [root for root in roots if root not in cached]
     if new:
-        found = run(new)
-        findings.update({root: found.get(root, []) for root in new})
-    return {root: findings[root] for root in roots}
+        found = run(new, name)
+        for root in new:
+            cached[root] = found.get(root, [])
+
+    return {root: cached[root] for root in roots}
 
 
 async def get_answers(prompts, get=api_question.get):
     keys = [cache_key(api_question.MODEL, p) for p in prompts]
-    done = {i: answers.get(k) for i, k in enumerate(keys)}
-    new = [i for i, d in done.items() if not d]
+
+    dst = []
+    new = []
+    for i, key in enumerate(keys):
+        answer = answers.get(key)
+        if answer:
+            dst.append((i, answer['text'], {}))
+        else:
+            new.append(i)
+
     for j, text, usage in await get([prompts[i] for i in new]):
-        done[new[j]] = {'text': text, 'usage': usage}
+        i = new[j]
+        dst.append((i, text, usage))
         if text:
-            answers.put(keys[new[j]], done[new[j]])
-    return [(i, d['text'], d['usage'] if i in new else {}) for i, d in done.items()]
+            answers.put(keys[i], {'text': text, 'usage': usage})
+
+    return dst
 
 
 def question(example, snippets, run=api_question.run_one):
@@ -64,79 +89,132 @@ def question(example, snippets, run=api_question.run_one):
 
 
 def truth(r, state):
-    keys = {get_k(u[state]) for u in r.get('updates', []) if u.get('fixed')}
-    return {k for k in keys if os.path.isdir(f'{DATA_DIR}/git/dst/{r["project"]}/{r[state]["commit"]}/{k}')}
+    dst_dir = f'{DATA_DIR}/git/dst/{r["project"]}/{r[state]["commit"]}'
+
+    dst = set()
+    for u in r.get('updates', []):
+        if u.get('fixed'):
+            k = get_k(u[state])
+            if os.path.isdir(f'{dst_dir}/{k}'):
+                dst.add(k)
+    return dst
 
 
 def known(r, state):
-    others = [e for e in examples.values() if e['project'] == r['project'] and e['id'] != r['id']]
-    return set().union(*(truth(e, state) for e in others if e.get(state, {}).get('commit') == r[state]['commit']))
+    dst = set()
+    for e in examples.values():
+        if e['id'] == r['id'] or e['project'] != r['project']:
+            continue
+        if e.get(state, {}).get('commit') == r[state]['commit']:
+            dst |= truth(e, state)
+    return dst
 
 
 def changed(r):
-    before, after = (load_snippets(r['project'], r[s]['commit']) for s in ['before', 'after'])
+    before = load_snippets(r['project'], r['before']['commit'])
+    after = load_snippets(r['project'], r['after']['commit'])
     return {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
 
 
 def get_pairs():
-    return [(q, examples[x['id']]) for q in examples.values() if any(u.get('fixed') for u in q.get('updates', []))
-            for x in q.get('related', []) if x.get('id') in examples and not x.get('error') and truth(examples[x['id']], 'before')]
+    pairs = []
+    for q in examples.values():
+        if not any(u.get('fixed') for u in q.get('updates', [])):
+            continue
+
+        for x in q.get('related', []):
+            if x.get('error') or x.get('id') not in examples:
+                continue
+
+            r = examples[x['id']]
+            if truth(r, 'before'):
+                pairs.append((q, r))
+    return pairs
 
 
 def run_one(q, r, n, groups):
     flagged = {}
     for state in ['before', 'after']:
-        upload(r['project'], r[state]['commit'], q['language'])
-        final = {c['key'] for c in apply.run_one(q, r['project'], r[state]['commit'])}
+        project = r['project']
+        commit = r[state]['commit']
+        upload(project, commit, q['language'])
+
+        candidates = apply.run_one(q, project, commit)
+        final = {c['key'] for c in candidates}
         t = truth(r, state)
+
         n[state] += len(t)
         n['preliminary', state] += len(asked[-1] & t)
         n['final', state] += len(final & t)
         flagged[state] = final - known(r, state)
 
     n['wrong'] += len(flagged['after'] - (changed(r) - truth(r, 'after')))
-    reliable = not r['states'][0]['tag'].get('still_vulnerable')
-    for group in ['all', (q['cwe_ids'] or ['?'])[0]] + ['reliable'] * reliable:
+
+    names = ['all', q['cwe_ids'][0] if q['cwe_ids'] else '?']
+    if not r['states'][0]['tag'].get('still_vulnerable'):
+        names.append('reliable')
+
+    for group in names:
         groups[group] += 1
         groups[group, 'TP'] += bool(flagged['before'])
         groups[group, 'FP'] += bool(flagged['after'])
 
 
 def run_all(language):
-    examples.update({q['id']: q for q in load_examples(f'{DATA_DIR}/res/{language}/related')})
+    for q in load_examples(f'{DATA_DIR}/res/{language}/related'):
+        examples[q['id']] = q
+
     os.makedirs(CACHE, exist_ok=True)
     if os.path.exists(VECTORS):
         z = np.load(VECTORS)
-        vectors.update(zip(z['keys'], z['vecs']))
+        for key, vector in zip(z['keys'], z['vecs']):
+            vectors[key] = vector
     if os.path.exists(FINDINGS):
-        findings.update(json.load(open(FINDINGS)))
+        with open(FINDINGS) as f:
+            findings.update(json.load(f))
 
     pairs = get_pairs()
-    n, groups = Counter(), Counter()
-    try:
-        with patch.object(embedder, 'get', get_embeddings), patch.object(rules, 'scan', scan), \
-                patch.object(api_question, 'get', get_answers), patch.object(api_question, 'run_one', question):
-            for q in {q['id']: q for q, _ in pairs}.values():
-                for state in ['before', 'after']:
-                    upload(q['project'], q[state]['commit'], q['language'])
-                analyze.run_one(q)
-                validate.run_one(q)
+    queries = {}
+    for q, r in pairs:
+        queries[q['id']] = q
 
-            for i, (q, r) in enumerate(pairs, 1):
-                run_one(q, r, n, groups)
-                print(f'{i}/{len(pairs)} {q["id"]} -> {r["id"]}', flush=True)
+    patch.object(embedder, 'get', get_embeddings).start()
+    patch.object(rules, 'scan', scan).start()
+    patch.object(api_question, 'get', get_answers).start()
+    patch.object(api_question, 'run_one', question).start()
+
+    n = Counter()
+    groups = Counter()
+    try:
+        for q in queries.values():
+            for state in ['before', 'after']:
+                upload(q['project'], q[state]['commit'], q['language'])
+            analyze.run_one(q)
+            validate.run_one(q)
+
+        for i, (q, r) in enumerate(pairs, 1):
+            run_one(q, r, n, groups)
+            print(f'{i}/{len(pairs)} {q["id"]} -> {r["id"]}', flush=True)
     finally:
         np.savez(VECTORS, keys=np.array(list(vectors)), vecs=np.array(list(vectors.values())))
-        json.dump(findings, open(FINDINGS, 'w'))
+        with open(FINDINGS, 'w') as f:
+            json.dump(findings, f)
 
-    print(f'\nfunctions to find: {n["before"]}, among preliminary {n["preliminary", "before"] / max(n["before"], 1):.0%}, '
-          f'among final {n["final", "before"] / max(n["before"], 1):.0%}')
-    print(f'fixed versions among final: {n["final", "after"] / max(n["after"], 1):.0%}, '
-          f'mistakes in fixed releases: {n["wrong"] / max(len(pairs), 1):.2f} a pair')
+    total = max(n['before'], 1)
+    print()
+    print('functions to find:', n['before'])
+    print(f'among preliminary: {n["preliminary", "before"] / total:.0%}')
+    print(f'among final: {n["final", "before"] / total:.0%}')
+    print(f'fixed versions among final: {n["final", "after"] / max(n["after"], 1):.0%}')
+    print(f'mistakes in fixed releases: {n["wrong"] / max(len(pairs), 1):.2f} a pair')
+
+    names = [g for g in groups if isinstance(g, str)]
+    names.sort(key=lambda g: -groups[g])
 
     print(f'\n{"":10} {"pairs":>5} {"recall":>6} {"precision":>9}')
-    for group in sorted((g for g in groups if isinstance(g, str)), key=lambda g: -groups[g]):
-        tp, fp = groups[group, 'TP'], groups[group, 'FP']
+    for group in names:
+        tp = groups[group, 'TP']
+        fp = groups[group, 'FP']
         print(f'{group:10} {groups[group]:5} {tp / groups[group]:6.0%} {tp / max(tp + fp, 1):9.0%}')
 
 

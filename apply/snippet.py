@@ -51,7 +51,10 @@ class SnippetEmbedder:
             return torch.nn.functional.normalize(embeddings.float(), p=2, dim=1).cpu().numpy()
 
     def get(self, snippets: list[str]) -> np.ndarray:
-        return np.vstack([self.encode_batch(snippets[i: i + self.batch_size]) for i in range(0, len(snippets), self.batch_size)])
+        batches = []
+        for i in range(0, len(snippets), self.batch_size):
+            batches.append(self.encode_batch(snippets[i: i + self.batch_size]))
+        return np.vstack(batches)
 
     def set_embeddings(self, snippets: dict[int, str]):
         self.embeddings = self.get(list(snippets.values()))
@@ -60,21 +63,27 @@ class SnippetEmbedder:
     def run(self, snippets: list[str]):
         similarities = self.embeddings @ self.get(snippets).T
         best = similarities.max(axis=1)
+        closest = similarities.argmax(axis=1)
         top = set(np.argsort(-best)[:self.top].tolist())
 
-        for i, (key, j, s) in enumerate(zip(self.keys, similarities.argmax(axis=1), best)):
-            if s > self.similarity or i in top:
+        for i, key in enumerate(self.keys):
+            if best[i] > self.similarity or i in top:
                 yield {
-                    'similarity': float(s),
-                    'snippet': snippets[j],
+                    'similarity': float(best[i]),
+                    'snippet': snippets[closest[i]],
                     'key': key,
                 }
 
 
 def get_candidates(example):
     generated = [s['vulnerable_snippet'] for s in example.get('snippets', []) if not s.get('error')]
+
+    dst = []
     # each list gets its own top: one shared top finds fewer
-    return [c for queries in (generated, get_snippets(example, 'before')) if queries for c in embedder.run(queries)]
+    for queries in [generated, get_snippets(example, 'before')]:
+        if queries:
+            dst.extend(embedder.run(queries))
+    return dst
 
 
 embedder = SnippetEmbedder()
@@ -87,7 +96,10 @@ def run_all(language):
 
     with open(f'{DATA_DIR}/res/{language}/snippets/results.csv', 'w') as f:
         for q in tqdm(examples):
-            related = [src[r['id']] for r in get_related(q) if r['id'] in src and is_selected(src[r['id']])]
+            related = []
+            for r in get_related(q):
+                if r['id'] in src and is_selected(src[r['id']]):
+                    related.append(src[r['id']])
             if not related:
                 continue
 
