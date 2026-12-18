@@ -41,8 +41,11 @@ def save(path, rows):
 def run_one(row, examples):
     USAGE.clear()
 
-    r = examples[row['example_id']]
-    q = examples[row['id']]
+    r = examples.get(row['example_id'])
+    q = examples.get(row['id'])
+    if not q or not r:
+        return
+
     project = q['project']
     commit = q[row['state']]['commit']
     print(f'{r["id"]} -> {q["id"]}')
