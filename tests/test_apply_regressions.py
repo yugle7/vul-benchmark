@@ -53,9 +53,9 @@ class RulesLinesTest(unittest.TestCase):
     def test_a_one_line_function(self):
         self.assertEqual([3], self.scan([10]))
 
-    def test_a_finding_of_another_cwe_is_not_a_candidate(self):
-        self.assertEqual([], self.scan([5], ['CWE-79']))
-        self.assertEqual([], self.scan([5], []))
+    def test_a_finding_of_another_cwe_is_a_candidate(self):
+        self.assertEqual([1], self.scan([5], ['CWE-79']))
+        self.assertEqual([1], self.scan([5], []))
 
 
 class GetCandidatesTimeoutTest(unittest.TestCase):

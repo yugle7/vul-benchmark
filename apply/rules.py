@@ -58,8 +58,8 @@ def get_keys(project, commit):
 def get_candidates(findings, keys, cwe_ids):
     dst = set()
     for c in findings:
-        if not set(c['cwe_ids']) & set(cwe_ids):
-            continue
+        # if not set(c['cwe_ids']) & set(cwe_ids):
+        #     continue
 
         for key, start, end in keys[c['path']]:
             for line in c['lines']:

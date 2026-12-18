@@ -74,8 +74,7 @@ CWE_GROUP = get_cwe_group()
 def get_cwes():
     return set(CWE_GROUP.keys()) | TOP_CWES
 
-# CWES = get_cwes()
-CWES = {'CWE-22'}
+CWES = get_cwes()
 
 CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USAGE = Counter()

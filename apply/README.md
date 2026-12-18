@@ -10,7 +10,7 @@
 
 `snippet` - поиск кандидатов по семантической близости к уязвимому коду
 
-`rules` - поиск кандидатов правилами semgrep с тем же CWE, что у уязвимости; каждый набор правил (`data/rules/tbank`, `data/rules/community`) запускается отдельно
+`rules` - поиск кандидатов правилами semgrep (CWE правила не проверяется: в правилах оно бывает указано неверно или не то); каждый набор правил (`data/rules/tbank`, `data/rules/community`) запускается отдельно
 
 `run_all` - все методы по парам из `related`: каждый пишет `results.csv` в свою папку (r, q, project, commit, state, key, confidence), `rules` - в `rules/{name}` для каждого набора правил
 
